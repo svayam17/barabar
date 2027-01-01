@@ -12,6 +12,7 @@ const PETALS: [number, number, string][] = [[88, 20, "red"], [71, 33, "yellow"],
 export const Petals = () => <>{PETALS.map(([x, y, c], i) => <span key={i} className="p" aria-hidden="true" style={{ left: `${x}%`, top: `${y}%`, background: `var(--${c})`, transform: `rotate(${i * 37 - 25}deg) scale(${i % 2 ? 0.7 : 1})` }} />)}</>;
 
 const NUDGE = "splitright-upi-later";
+let greeted = false; // once each time the app is opened
 export default function Home() {
   const { state, me, go } = useApp();
   const totals = useMemo(() => {
@@ -30,6 +31,8 @@ export default function Home() {
   const groups = state.groups.filter((g) => !g.archived).sort(tripFirst);
   const both = totals.filter(([, v], n) => n > 0 || (v.owe && v.owed));
   const debts = totals.length > 0;
+  const [hello, setHello] = useState(!greeted && net !== 0);
+  useEffect(() => { greeted = true; const t = setTimeout(() => setHello(false), 260); return () => clearTimeout(t); }, []);
   const [asked, setAsked] = useState(true);
   useEffect(() => { try { setAsked(!!localStorage.getItem(NUDGE)); } catch { setAsked(false); } }, []);
   const hide = () => { setAsked(true); try { localStorage.setItem(NUDGE, "1"); } catch { /* private browsing */ } };
@@ -37,7 +40,7 @@ export default function Home() {
   return (
     <div className="page">
       <header className="head"><div className="head-bar"><span><span className="wordmark">Splitright.</span></span><Dots /></div></header>
-      <h1 className="total" style={{ "--n": money(Math.abs(net), cur).length } as CSSProperties}><Roll className={net > 0 ? "owed" : net < 0 ? "owe" : ""} value={money(Math.abs(net), cur)} /><span className="total-sub">{net > 0 ? "you're owed" : net < 0 ? "you owe" : debts ? "you come out even" : "you're all even"}</span></h1>
+      <h1 className="total" style={{ "--n": money(Math.abs(net), cur).length } as CSSProperties}><Roll className={net > 0 ? "owed" : net < 0 ? "owe" : ""} value={money(hello ? 0 : Math.abs(net), cur)} /><span className="total-sub">{net > 0 ? "you're owed" : net < 0 ? "you owe" : debts ? "you come out even" : "you're all even"}</span></h1>
       {both.map(([c, v]) => <p key={c} className="small soft" style={{ marginTop: 6 }}>{[v.owe ? `You owe ${money(v.owe, c)}` : "", v.owed ? `you're owed ${money(v.owed, c)}` : ""].filter(Boolean).join(", ").replace(/^y/, "Y")}</p>)}
       {debts && <button className="btn dark pill" style={{ marginTop: 20 }} onClick={() => go({ name: "settle" })}>Settle up</button>}
       {noUpi && <div className="upi" style={{ marginTop: 24 }}><span className="grow">Add your UPI ID so friends can pay you</span><button className="btn sm dark" onClick={() => go({ name: "you" })}>Add</button><button className="icon-btn" style={{ minWidth: 32, justifyContent: "center" }} aria-label="Hide this" onClick={hide}><Icon name="close" size={18} /></button></div>}

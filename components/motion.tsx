@@ -108,7 +108,7 @@ export function Sheet({ title, onClose, children, tall, action }: { title: strin
     copy.current?.remove(); // development mode mounts twice
     const el = scrim.current!, me = {}, before = document.activeElement as HTMLElement | null;
     openSheets.push(me);
-    document.body.style.overflow = "hidden";
+    document.body.style.overflow = "hidden"; document.body.classList.add("sheet-up");
     panel.current!.focus({ preventScroll: true });
     const key = (e: KeyboardEvent) => {
       if (openSheets[openSheets.length - 1] !== me) return;
@@ -133,7 +133,7 @@ export function Sheet({ title, onClose, children, tall, action }: { title: strin
       copy.current = leave(el);
       document.removeEventListener("keydown", key); v?.removeEventListener("resize", fit); v?.removeEventListener("scroll", fit);
       openSheets.splice(openSheets.indexOf(me), 1);
-      if (!openSheets.length) document.body.style.overflow = "";
+      if (!openSheets.length) { document.body.style.overflow = ""; document.body.classList.remove("sheet-up"); }
       if (before?.isConnected && !opensKeyboard(before)) before.focus({ preventScroll: true });
     };
   }, []);

@@ -23,13 +23,13 @@ h1, h2, h3 { font-weight: 400; }
 /* Paper on sky. Made for phones; on anything wider it stays a phone-width column. */
 html, body { height: 100%; transition: background-color .28s; }
 .tint { position: fixed; left: 0; right: 0; height: 5px; z-index: 70; /* above the dimming behind pop-ups, or the status bar stays grey */ pointer-events: none; transition: background-color .28s; } body { overscroll-behavior: none; }
-.stage { --dock: calc(92px + env(safe-area-inset-bottom)); position: fixed; inset: 0; max-width: 480px; margin: 0 auto; overflow: hidden; color: #fff; background: linear-gradient(#1042c6, #1a50d6 55%, #2a63e0); }
+.stage { --dock: calc(92px + env(safe-area-inset-bottom)); position: fixed; inset: 0; max-width: 480px; margin: 0 auto; overflow: hidden; overflow: clip; /* clip can never be scrolled, not even by focus */ color: #fff; background: linear-gradient(#1042c6, #1a50d6 55%, #2a63e0); }
 .stage.full { --dock: 0px; }
 .paper { position: absolute; inset: 0 0 var(--dock); z-index: 2; background: var(--paper); color: var(--ink); border-radius: 0 0 34px 34px; overflow: hidden auto; overscroll-behavior: contain; will-change: transform; transition: transform .52s cubic-bezier(.22, 1.12, .36, 1), filter .3s ease-out, bottom .36s cubic-bezier(.22, 1, .36, 1), border-radius .36s; }
 .stage.full .paper { border-radius: 0; }
 .stage.open .paper { transform: translate3d(0, -104%, 0); filter: blur(8px); transition: transform .36s cubic-bezier(.5, .05, .25, 1), filter .3s ease-out; }
 .page { padding: 0 var(--gut); }
-.screen { animation: arrive .26s ease-out; min-height: 100%; display: flex; flex-direction: column; } .screen > .foot { margin-top: auto; padding-top: 56px; }
+.screen { min-height: 100%; display: flex; flex-direction: column; } .screen > .foot { margin-top: auto; padding-top: 56px; }
 @keyframes arrive { from { opacity: 0; filter: blur(6px); } }
 .dock { position: absolute; inset: auto 0 0; height: var(--dock); z-index: 1; width: 100%; padding: 0 24px env(safe-area-inset-bottom); display: grid; place-items: center; text-align: center; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; transition: opacity .2s .18s; }
 .dock:focus-visible { outline-color: #fff; outline-offset: -8px; }
@@ -172,3 +172,79 @@ h1:focus { outline: 0; }
 .seg { display: grid; grid-template-columns: 1fr 1fr; margin-top: 16px; background: #e7e7e4; border-radius: 12px; padding: 3px; } .seg button { min-height: 42px; border-radius: 10px; text-align: center; font-size: 15px; color: #4f4f4f; } .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); font-weight: 600; } .seg .num { font-weight: 400; opacity: .7; margin-left: 2px; }
 .upi-mark { width: 40px; height: 40px; border-radius: 11px; flex: none; display: grid; place-items: center; font-weight: 600; font-size: 17px; object-fit: cover; }
 .stack-lg > .section { margin-top: 0; }
+
+/* ---- small movements ----
+   Each one answers something: a screen opening, a tap, a choice, something new. All of it stops with "reduce motion". */
+/* lists settle in one after another */
+.screen:not(.push, .pop) :is(.section > .line, .section > .item, .page > div > .item), .swap :is(.line, .item) { animation: settle .42s cubic-bezier(.22, 1, .36, 1) backwards; }
+@keyframes settle { from { opacity: 0; transform: translate3d(0, 14px, 0); } }
+.section > :nth-child(3), .page > div > .item:nth-child(2) { animation-delay: .035s !important; } .section > :nth-child(4), .page > div > .item:nth-child(3) { animation-delay: .07s !important; } .section > :nth-child(5), .page > div > .item:nth-child(4) { animation-delay: .105s !important; }
+.section > :nth-child(6), .page > div > .item:nth-child(5) { animation-delay: .14s !important; } .section > :nth-child(7), .page > div > .item:nth-child(6) { animation-delay: .175s !important; } .section > :nth-child(n+8), .page > div > .item:nth-child(n+7) { animation-delay: .2s !important; }
+.section-head { position: relative; } .section-head .petal { animation: bloom .5s .08s cubic-bezier(.3, 1.7, .5, 1) backwards; }
+@keyframes bloom { from { transform: rotate(-140deg) scale(0); } }
+/* something you just added */
+.line.fresh { animation: settle .5s cubic-bezier(.22, 1.3, .36, 1) backwards; } .line.fresh::before { content: ""; position: absolute; inset: 0 -12px; border-radius: 12px; background: rgba(47,85,255,.14); animation: fade 1.8s .5s ease-out forwards; pointer-events: none; }
+@keyframes fade { to { opacity: 0; } }
+/* presses */
+.btn, .chip, .icon-btn, .line-more, .split > button, .via button, .avatar { transition: transform .16s cubic-bezier(.3, 1.5, .5, 1), background-color .16s, color .16s; }
+.btn:active, .chip:active { transform: scale(.96); } .icon-btn:active, .line-more:active { transform: scale(.86); } .via button:active { transform: scale(.92); } .split > button:active b { transform: translateY(1px); }
+.item { transition: transform .2s cubic-bezier(.22, 1, .36, 1); } button.item:active, a.item:active { transform: scale(.985); } button.item:active .avatar, button.item:active .petal { transform: scale(1.12) rotate(-6deg); } .item .petal { transition: transform .25s cubic-bezier(.3, 1.7, .5, 1); }
+/* choices */
+.chip[aria-pressed="true"], .via button[aria-pressed="true"] { animation: pop .34s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes pop { 0% { transform: scale(.9); } 55% { transform: scale(1.06); } }
+[aria-checked="true"] > .tick { animation: pop .3s cubic-bezier(.3, 1.6, .5, 1); } [aria-checked="true"] > .tick path { stroke-dasharray: 24; animation: draw .28s .04s ease-out backwards; } @keyframes draw { from { stroke-dashoffset: 24; } }
+.seg { position: relative; } .seg::before { content: ""; position: absolute; top: 3px; bottom: 3px; left: 3px; width: calc(50% - 3px); border-radius: 10px; background: #fff; transition: transform .36s cubic-bezier(.3, 1.35, .45, 1); } .seg[data-right="true"]::before { transform: translateX(100%); } .seg button { position: relative; transition: color .2s; } .seg button[aria-pressed="true"] { background: none; }
+/* bars, faces, mistakes */
+.grow-bar { transform-origin: left; animation: stretch .7s cubic-bezier(.22, 1, .36, 1) backwards; } @keyframes stretch { from { transform: scaleX(0); } }
+.fan > span { animation: fan .45s cubic-bezier(.3, 1.5, .5, 1) backwards; } .fan > :nth-child(2) { animation-delay: .04s !important; } .fan > :nth-child(3) { animation-delay: .08s !important; } .fan > :nth-child(4) { animation-delay: .12s !important; } .fan > :nth-child(5) { animation-delay: .16s !important; } .fan > :nth-child(6) { animation-delay: .22s !important; }
+@keyframes fan { from { opacity: 0; transform: translateX(-18px) scale(.6); } }
+.error { animation: shake .38s ease-in-out; } @keyframes shake { 20% { transform: translateX(-7px); } 40% { transform: translateX(6px); } 60% { transform: translateX(-4px); } 80% { transform: translateX(2px); } }
+/* the sky is never quite still; "translate" is separate from the petals' own transform */
+.drift, .sky .p { animation: float 6.5s ease-in-out infinite alternate; } .drift.b, .sky .p:nth-of-type(2n) { animation-duration: 8.5s; animation-delay: -3s; } .drift.c, .sky .p:nth-of-type(3n) { animation-duration: 7.4s; animation-delay: -5s; }
+@keyframes float { from { translate: -3px 5px; } to { translate: 5px -7px; } }
+.dock-in:not(:has(svg circle)) .dock-arrow svg { animation: nudge 4.5s 1.5s ease-in-out infinite; } @keyframes nudge { 0%, 72%, 100% { transform: none; } 80% { transform: translateY(-6px); } 87% { transform: none; } 93% { transform: translateY(-3px); } }
+.hero-line em { animation: settle .6s .12s cubic-bezier(.22, 1, .36, 1) backwards; } .hero-line { animation: settle .6s cubic-bezier(.22, 1, .36, 1) backwards; }
+.record .go:not([data-faded="true"]) { animation: pop .36s cubic-bezier(.3, 1.6, .5, 1); }
+
+/* ---- springs ----
+   The same kind of movement iOS uses: fast off the mark, then it settles by itself. Older phones get a close curve. */
+:root { --smooth: cubic-bezier(.22, 1, .36, 1); --spring: cubic-bezier(.25, 1.2, .4, 1); --bounce: cubic-bezier(.3, 1.6, .5, 1); }
+@supports (transition-timing-function: linear(0, 1)) { :root {
+  --smooth: linear(0, 0.027, 0.091, 0.175, 0.266, 0.358, 0.445, 0.525, 0.597, 0.661, 0.716, 0.763, 0.803, 0.838, 0.866, 0.89, 0.91, 0.927, 0.94, 0.951, 0.961, 0.968, 0.974, 0.979, 0.983, 0.986, 0.989, 0.991, 0.993, 0.994, 0.995, 0.996, 0.997, 0.998, 1);
+  --spring: linear(0, 0.025, 0.088, 0.174, 0.271, 0.372, 0.47, 0.562, 0.646, 0.719, 0.783, 0.836, 0.881, 0.916, 0.945, 0.967, 0.983, 0.996, 1.004, 1.01, 1.013, 1.015, 1.015, 1.015, 1.014, 1.013, 1.011, 1.009, 1.008, 1.007, 1.005, 1.004, 1.003, 1.002, 1);
+  --bounce: linear(0, 0.05, 0.175, 0.339, 0.514, 0.681, 0.827, 0.943, 1.029, 1.085, 1.116, 1.126, 1.121, 1.107, 1.086, 1.064, 1.043, 1.024, 1.009, 0.997, 0.99, 0.986, 0.984, 0.985, 0.986, 0.989, 0.992, 0.994, 0.997, 0.999, 1, 1.001, 1.002, 1.002, 1);
+} }
+/* opening a screen slides it over the last one; going back slides it away again */
+.screen { position: relative; background: var(--paper); }
+.screen.push { z-index: 1; animation: push-in .58s var(--smooth) backwards; } .screen.pop { animation: pop-in .58s var(--smooth) backwards; }
+.leaving { position: absolute; left: 0; width: 100%; overflow: hidden; pointer-events: none; background: var(--paper); } .leaving *, .leaving *::before { animation: none !important; transition: none !important; }
+.leaving.push { z-index: 0; animation: push-out .58s var(--smooth) forwards; } .leaving.pop { z-index: 2; animation: pop-out .58s var(--smooth) forwards; }
+.screen.push::before, .leaving.pop::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 26px; background: linear-gradient(to left, rgba(17,17,17,.13), transparent); pointer-events: none; }
+@keyframes push-in { from { transform: translate3d(100%, 0, 0); } } @keyframes push-out { to { transform: translate3d(-28%, 0, 0); filter: brightness(.9); } }
+@keyframes pop-in { from { transform: translate3d(-28%, 0, 0); filter: brightness(.9); } } @keyframes pop-out { to { transform: translate3d(104%, 0, 0); } }
+/* the big title shrinks into a frosted bar as you scroll */
+.paper .head { display: contents; } .paper .head .title { padding-bottom: 20px; }
+.paper .head-bar { position: sticky; top: 0; z-index: 20; margin: 0 calc(var(--gut) * -1); padding: calc(10px + env(safe-area-inset-top)) var(--gut) 6px; }
+.paper .head-bar::before { content: ""; position: absolute; inset: 0; z-index: -1; background: rgba(243,243,241,.78); -webkit-backdrop-filter: saturate(1.8) blur(18px); backdrop-filter: saturate(1.8) blur(18px); box-shadow: 0 .5px 0 rgba(17,17,17,.18); opacity: 0; transition: opacity .22s; }
+[data-scrolled] .head-bar::before { opacity: 1; }
+.mini { flex: 1; min-width: 0; padding: 0 6px; text-align: center; font: 400 20px/1.2 var(--serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateY(9px); transition: opacity .2s, transform .42s var(--spring); }
+[data-scrolled] .mini { opacity: 1; transform: none; }
+/* a sheet rises and the screen behind steps back */
+.paper { transform-origin: 50% 0; } .stage:not(.open) .paper { transition: transform .6s var(--spring), filter .3s ease-out, bottom .5s var(--smooth), border-radius .36s; }
+.sheet-up .stage:not(.open) .paper { transform: scale(.94); border-radius: 0 0 40px 40px; }
+.sheet-up .stage.open .record form { transform: scale(.94); } .record form { transition: transform .6s var(--spring); transform-origin: 50% 20%; }
+/* menus grow out of the button */
+.seg::before { transition: transform .5s var(--spring); } .btn, .chip, .icon-btn, .line-more, .item { transition: transform .42s var(--spring), background-color .16s, color .16s; }
+.btn:active, .chip:active, .icon-btn:active, .line-more:active, .item:active { transition-duration: .09s; transition-timing-function: ease-out; }
+.swap { animation: swap .42s var(--smooth); } @keyframes swap { from { opacity: 0; transform: scale(.975); filter: blur(4px); } }
+/* messages open out of a small pill at the top, like the Dynamic Island */
+.toast.island { animation: island .68s var(--spring) backwards; border: 0; border-radius: 26px; padding: 13px 20px; display: flex; align-items: center; gap: 11px; text-align: left; font-family: inherit; line-height: 1.3; box-shadow: 0 12px 34px rgba(17,17,17,.26); }
+.toast.island > * { animation: island-in .34s .16s ease-out backwards; } .toast.news { z-index: 61; padding: 9px 20px 9px 10px; } .toast.news:active { transform: translateX(-50%) scale(.96); }
+@keyframes island { from { transform: translate(-50%, -22px) scale(.34, .5); } } @keyframes island-in { from { opacity: 0; filter: blur(6px); } }
+/* a payment gets the big tick */
+.cheer { position: fixed; z-index: 64; left: 50%; top: 42%; width: min(250px, 74vw); padding: 30px 22px 26px; display: grid; justify-items: center; gap: 2px; text-align: center; color: var(--ink); border-radius: 36px; background: rgba(251,251,250,.84); -webkit-backdrop-filter: saturate(1.8) blur(26px); backdrop-filter: saturate(1.8) blur(26px); box-shadow: 0 20px 60px rgba(17,17,17,.24); pointer-events: none; transform: translate(-50%, -50%); animation: cheer .6s var(--spring) backwards, cheer-out .26s 1.62s ease-in forwards; }
+.cheer b { font: 400 27px/1.15 var(--serif); margin-top: 14px; } .cheer span { color: var(--soft); }
+.cheer circle { stroke: var(--blue); stroke-width: 4.5; stroke-dasharray: 100 100; transform: rotate(-90deg); transform-origin: 50% 50%; animation: ring-in .5s .1s ease-out backwards; } .cheer path { stroke: var(--blue); stroke-width: 5.5; stroke-dasharray: 100 120; animation: ring-in .32s .46s cubic-bezier(.3, .7, .3, 1) backwards; }
+@keyframes cheer { from { opacity: 0; transform: translate(-50%, -50%) scale(.5); } } @keyframes cheer-out { to { opacity: 0; transform: translate(-50%, -50%) scale(.92); } } @keyframes ring-in { from { stroke-dashoffset: 102; opacity: 0; } 1% { opacity: 1; } }
+.banner { padding: 13px 16px; border-radius: 14px; background: #e3eafc; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) { .leaving { display: none; } *, *::before, *::after { animation: none !important; transition: none !important; } .line.fresh::before { display: none; } }

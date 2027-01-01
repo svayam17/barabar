@@ -5,6 +5,7 @@ import type { ExpenseInput } from "@/lib/types";
 import { useApp, useSendKey, type View } from "./store";
 import { Icon, holdKeyboard } from "./ui";
 import { Ring } from "./motion";
+import { petals } from "./petals";
 import Record from "./Record";
 import { PAPER, SKY, SKY_LOW, Tint } from "./Tint";
 
@@ -12,7 +13,7 @@ const PULL = 72; // how far to pull before letting go opens the add screen
 
 /** Paper on sky. Every screen is on the paper; pull it up and the add screen is underneath. */
 export default function Stage({ base, dock, children }: { base: View; dock: boolean; children: ReactNode }) {
-  const { view, cameBack, go, back, run, toast } = useApp();
+  const { view, cameBack, swiped, go, back, run, toast } = useApp();
   const open = view.name === "expenseForm" && !view.id;
   // While a save is on its way its draft must survive, even if you move to another screen.
   const [held, setHeld] = useState<{ groupId?: string; withPerson?: number } | null>(null);
@@ -23,8 +24,26 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
   const where = JSON.stringify(base);
   // Going back returns to where you had scrolled; going forward starts at the top. Either way the heading takes the focus.
   const spots = useRef(new Map<string, number>()), first = useRef(true);
+  const shown = useRef<{ el: HTMLElement; where: string } | null>(null), screen = useRef<HTMLElement>(null);
+  const how = useRef({ where: "", slide: "" });
+  if (how.current.where !== where) how.current = { where, slide: !how.current.where || swiped ? "" : cameBack ? "pop" : "push" };
+  const slide = how.current.slide;
   useLayoutEffect(() => {
-    paper.current?.scrollTo(0, cameBack ? spots.current.get(where) ?? 0 : 0);
+    const sheet = paper.current!, old = shown.current;
+    sheet.scrollTo(0, cameBack ? spots.current.get(where) ?? 0 : 0);
+    sheet.toggleAttribute("data-scrolled", sheet.scrollTop > 58);
+    shown.current = { el: screen.current!, where };
+    sheet.querySelectorAll(":scope > .leaving").forEach((x) => x.remove());
+    if (old && old.el !== screen.current && slide && !open && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      // The screen being left is out of the page already; put it back for a moment so both can move together.
+      const box = document.createElement("div"), at = spots.current.get(old.where) ?? 0;
+      box.className = `leaving ${slide}`; box.inert = true; box.setAttribute("aria-hidden", "true");
+      for (const x of old.el.querySelectorAll("[id]")) x.removeAttribute("id");
+      if (at > 58) box.setAttribute("data-scrolled", "");
+      box.style.top = `${sheet.scrollTop}px`; box.style.height = `${sheet.clientHeight}px`;
+      old.el.classList.remove("push", "pop"); box.append(old.el); sheet.prepend(box); box.scrollTop = at;
+      setTimeout(() => box.remove(), 640);
+    }
     if (first.current) { first.current = false; return; }
     const h = paper.current?.querySelector("h1");
     if (h && !open) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
@@ -77,6 +96,8 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
     if (ok) {
       setHeld(null);
       send.done(); setNonce((n) => n + 1);
+      const at = dockRef.current?.getBoundingClientRect();
+      if (at) petals({ x: at.x + at.width / 2, y: at.y + 34 }, 12, 0.55);
       setNote({ done: true, text: `Added ${money(expense.amount, expense.currency)} for ${expense.description}` });
       timer.current = setTimeout(() => setNote(null), 2600);
     } else { setNote(null); go({ name: "expenseForm", ...add }); } // the draft is still there, and held until the add screen is open again
@@ -95,7 +116,7 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
 
   return (<>
     <Tint top={open ? SKY : PAPER} bottom={open || dock ? SKY_LOW : PAPER} />
-    <div className={`stage${open ? " open" : ""}${dock ? "" : " full"}`}>
+    <div className={`stage${open ? " open" : ""}${dock ? "" : " full"}`} onScroll={(e) => { if (e.target === e.currentTarget) e.currentTarget.scrollTop = 0; }}>
       <span className="drift a" aria-hidden="true" /><span className="drift b" aria-hidden="true" /><span className="drift c" aria-hidden="true" /><span className="drift d" aria-hidden="true" />
       <Record key={`${nonce}|${JSON.stringify(add)}`} open={open} {...add} onSave={save} />
       <button ref={dockRef} className="dock" onClick={lift} aria-label="Add expense" inert={open || !dock}>
@@ -103,7 +124,7 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
           : <span className="dock-in" key="idle"><span className={`dock-arrow${ready ? " ready" : ""}`}><Icon name="up" size={22} /></span><span>{ready ? "Let go to add" : "Swipe up to add"}</span></span>}
       </button>
       <span className="unseen" role="status">{note?.done ? note.text : ""}</span>
-      <div className="paper" ref={paper} inert={open} onScroll={(e) => spots.current.set(where, e.currentTarget.scrollTop)}><main className="screen" key={where}>{children}</main></div>
+      <div className="paper" ref={paper} inert={open} onScroll={(e) => { const p = e.currentTarget; spots.current.set(where, p.scrollTop); p.toggleAttribute("data-scrolled", p.scrollTop > 58); }}><main ref={screen} className={`screen ${slide}`} key={where}>{children}</main></div>
     </div>
   </>);
 }

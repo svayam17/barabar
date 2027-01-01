@@ -2,7 +2,7 @@
 import { useState, type ReactNode } from "react";
 import type { Currency, Expense, PersonId } from "@/lib/types";
 import { money, shortDate, viaLabel } from "@/lib/format";
-import { useApp } from "./store";
+import { justArrived, useApp } from "./store";
 import { Menu, MenuItem, MenuRule } from "./motion";
 import { RowActions } from "./DeleteSheet";
 
@@ -34,7 +34,7 @@ export function Header({ title, italic, back = true, action }: { title: string; 
   const app = useApp();
   return (
     <header className="head">
-      <div className="head-bar">{back ? <button className="icon-btn" onClick={app.back} aria-label="Back"><Icon name="back" /></button> : <span />}<span className="row" style={{ gap: 8 }}>{action}<Dots /></span></div>
+      <div className="head-bar">{back ? <button className="icon-btn" onClick={app.back} aria-label="Back"><Icon name="back" /></button> : <span />}<span className="mini" aria-hidden="true">{title} {italic?.replace(/\.$/, "")}</span><span className="row" style={{ gap: 8 }}>{action}<Dots /></span></div>
       <h1 className="title">{title}{italic && <em>{italic}</em>}</h1>
     </header>
   );
@@ -57,8 +57,9 @@ export function ExpenseRow({ e, showGroup, showDate = true }: { e: Expense; show
     showDate && dayLabel(e.date, state.today), showGroup && state.groups.find((g) => g.id === e.groupId)?.name].filter(Boolean).join(", ");
   const title = pay ? `${short(payers[0])} paid ${to === me ? "you" : firstName(to)}` : e.description;
   const [more, setMore] = useState(false);
+  const [fresh] = useState(() => justArrived(e.id));
   return (
-    <div className="line">
+    <div className={`line${fresh ? " fresh" : ""}`}>
     <button className="item" onClick={() => go({ name: "expense", id: e.id })}>
       <span className="grow"><span className="item-title" style={{ display: "block" }}>{title}</span>{e.notes && <span className="item-note">{e.notes}</span>}<span className="item-sub" style={{ display: "block" }}>{sub}</span></span>
       <span className="right">

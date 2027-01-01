@@ -9,7 +9,7 @@ import { useApp, useSendKey } from "../store";
 import { Avatar, Empty, ExpenseRow, Header, Money, Section, Sheet } from "../ui";
 
 export default function PersonView({ id }: { id: PersonId }) {
-  const { state, me, person, firstName, go, run, refresh, toast } = useApp();
+  const { state, me, person, firstName, go, run, refresh, toast, cheer } = useApp();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
   const send = useSendKey();
@@ -31,7 +31,7 @@ export default function PersonView({ id }: { id: PersonId }) {
     const pay = { date: state.today, notes: "", payments: debts.map(({ from, to, amount, currency, groupId }) => ({ from, to, amount, currency, groupId })) };
     const ok = await run({ type: "settle", ...pay, key: send.keyFor(pay), sure }, 0, (q) => { setConfirm(false); setTwice(q); refresh(); });
     setBusy(false);
-    if (ok) { send.done(); setConfirm(false); setTwice(""); toast(`Settled up with ${first}`); }
+    if (ok) { send.done(); setConfirm(false);  setTwice(""); cheer("All settled", `You and ${first} are even`); }
   }
   async function remind() {
     const text = `Hi ${first}, a reminder that you owe me ${owed.map(([c, v]) => money(v, c)).join(" and ")} on Splitright. ${location.origin}${BASE}`;

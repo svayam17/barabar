@@ -23,7 +23,7 @@ export default function Settle(p: Props) {
     <button className="btn wide" style={{ marginTop: 24 }} onClick={() => setManual(true)}>Record a different payment</button></div>;
 }
 function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel }: Props & { onCancel: () => void }) {
-  const { state, me, nameOf, firstName, person: who, run, toast, go } = useApp();
+  const { state, me, nameOf, firstName, person: who, run, toast, cheer, go } = useApp();
   const group = state.groups.find((g) => g.id === groupId);
   const ids = group ? group.members : state.people.map((p) => p.id);
   const [from, setFrom] = useState(f0 ?? me), [to, setTo] = useState(t0 ?? person ?? ids.find((i) => i !== me)!);
@@ -38,10 +38,12 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
     setBusy(true);
     const pay = { payments: [{ from, to, amount: value, currency, groupId: groupId ?? null }], date, notes: notes.trim() };
     const r = await run({ type: "settle", ...pay, key: send.keyFor(pay), sure }, 0, setTwice);
-    setBusy(false);
-    if (r) { send.done(); setTwice(""); toast("Payment recorded"); go(groupId ? { name: "group", id: groupId } : { name: "home" }, { replace: true }); }
+    if (!r) return setBusy(false); // stays busy on the way out, so the screen doesn't react to its own payment
+    { send.done(); setTwice(""); cheer(`${nameOf(from)} paid ${to === me ? "you" : firstName(to)}`, money(value, currency)); go(groupId ? { name: "group", id: groupId } : { name: "home" }, { replace: true }); }
   }
   const debt = f0 && t0 ? allDebts(state.expenses, state.groups).find((d) => d.from === f0 && d.to === t0 && d.currency === currency && d.groupId === (groupId ?? null)) : undefined;
+  // Someone may record this same payment, or change an expense behind it, while this screen is open.
+  const [had] = useState(!!debt), moved = had && !busy && (debt?.amount ?? 0) !== amount ? (debt ? "changed" : "gone") : "";
   const picker = (label: string, v: number, set: (n: number) => void) => <label className="field"><span>{label}</span><select className="input" value={v} onChange={(e) => set(+e.target.value)}>{ids.map((i) => <option key={i} value={i}>{nameOf(i)}</option>)}</select></label>;
   return <div className="page">
     <header className="head"><div className="head-bar"><button className="link" onClick={onCancel}>Cancel</button></div><h1 className="title">Record a<em>payment.</em></h1></header>
@@ -49,6 +51,8 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
       {f0 && t0 ? <div className="row"><Avatar id={from} size={48} /><p className="serif grow" style={{ fontSize: 26, lineHeight: 1.15 }}>{nameOf(from)} {from === me ? "pay" : "pays"} {to === me ? "you" : nameOf(to)}</p><Avatar id={to} size={48} /></div> : <div className="two">{picker("Who paid", from, setFrom)}{picker("Who got it", to, setTo)}</div>}
       <div className="amount-row"><label className="field"><span>Amount</span><input className="input num" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} /></label><label className="field"><span>Currency</span><select className="input" disabled={!!amount} value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label></div>
       {amount && value > 0 && value !== amount ? <p className="small soft">The full amount is {money(amount, currency)}.</p> : null}
+      {moved === "gone" && <p className="banner" role="status">This has just been settled. There's nothing left to pay here.</p>}
+      {moved === "changed" && debt && <p className="banner" role="status">This just changed to {money(debt.amount, debt.currency)}. <button className="link" onClick={() => go({ name: "settle", from: f0, to: t0, amount: debt.amount, currency, groupId }, { replace: true })}>Use that</button></p>}
       {debt && <Covers d={debt} />}
       <div className="two"><label className="field"><span>Date</span><input className="input" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label><label className="field"><span>Note</span><input className="input" maxLength={200} value={notes} onChange={(e) => setNotes(e.target.value)} /></label></div>
       <div className="stack">

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Action, Amounts, Category, Currency, Expense, Group, Repeat, Split, State, Via } from "./types.ts";
 import { computeShares, netsOf, pairDebts } from "./split.ts";
 import { CATEGORIES, CURRENCIES } from "./format.ts";
@@ -434,7 +435,7 @@ export async function createSpace(raw: Raw): Promise<{ code: string; me: number 
 }
 
 // ---------- reading ----------
-const STATE = `
+const STATE_ROW = `
 with mine as (select * from groups where $1 = any(members)),
 seen as (select * from expenses where group_id in (select id from mine)
   or (group_id is null and (participants @> array[$1::int] or created_by = $1)))
@@ -453,6 +454,20 @@ select
   from (select * from activity where group_id in (select id from mine)
     or (group_id is null and expense_id in (select id from seen)) order by at desc limit 150) a) as activity,
  (select count(*)::int from expenses e where ${DUE.replace("$DATE", "$2")}) as due`;
+// "print" is a fingerprint of everything in the row, so "has anything changed?" costs a few bytes instead of the whole history.
+const STATE = `select t.*, md5(t::text) as print from (${STATE_ROW}) t`;
+const PRINT = `select t.pin_version, md5(t::text) as print from (${STATE_ROW}) t`;
+const printOf = (row: string, date: string) => {
+  const s = space();
+  return createHash("sha256").update(JSON.stringify([row, date, s.name, s.code, s.owner, [...s.people]])).digest("base64url").slice(0, 22);
+};
+
+/** True when the screen that holds `print` is already up to date. */
+export async function upToDate(me: number, pinVersion: number, print: string): Promise<boolean> {
+  const date = today(), row = (await pool().query(PRINT, [me, date])).rows[0];
+  if (row.pin_version !== pinVersion) throw signedOut();
+  return printOf(row.print, date) === print;
+}
 
 export async function loadState(me: number, pinVersion: number): Promise<State> {
   const date = today();
@@ -464,7 +479,7 @@ export async function loadState(me: number, pinVersion: number): Promise<State> 
   }
   const here = space();
   return {
-    me, isAdmin: runs(me), today: date, space: { name: here.name, code: here.code, canAdd: here.owner === me && here.people.size < MAX_PEOPLE },
+    print: printOf(row.print, date), me, isAdmin: runs(me), today: date, space: { name: here.name, code: here.code, canAdd: here.owner === me && here.people.size < MAX_PEOPLE },
     people: (row.people as { id: number; upi: string | null; joined: boolean }[]).filter((p) => isPerson(p.id)).map((p) => ({ ...p, name: nameOf(p.id) })),
     groups: row.groups ?? [], expenses: row.expenses ?? [], activity: row.activity ?? [],
   };

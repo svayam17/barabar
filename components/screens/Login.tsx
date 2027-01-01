@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { Session, State } from "@/lib/types";
 import { SoconnLogo } from "../SoconnLogo";
 import { Invite } from "../Invite";
+import { centre, petals } from "../petals";
 import { SKY, Tint } from "../Tint";
 import { Petals } from "./Home";
 
@@ -28,7 +29,7 @@ export default function Login({ onIn }: { onIn: () => void }) {
     try {
       const r = await fetch(BASE + "/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ create: { group: f.group, name: f.name, people, pin: f.pin } }) });
       const j = await r.json();
-      if (r.ok) setMade(j.code); else setError(j.error ?? "That didn't work. Try again.");
+      if (r.ok) { setMade(j.code); petals(centre(0.5), 34); } else setError(j.error ?? "That didn't work. Try again.");
     } catch { setError("No connection. Check your internet and try again."); }
     setBusy(false);
   }

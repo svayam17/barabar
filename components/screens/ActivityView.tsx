@@ -1,7 +1,8 @@
 "use client";
 import { useState } from "react";
 import type { Activity } from "@/lib/types";
-import { longDate, money } from "@/lib/format";
+import { longDate } from "@/lib/format";
+import { story } from "@/lib/story";
 import { useApp } from "../store";
 import { Avatar, Empty, Header, Section } from "../ui";
 
@@ -25,27 +26,7 @@ export default function ActivityView() {
     return state.expenses.some((e) => e.id === a.expenseId && e.deleted);
   }).map((a) => a.id));
 
-  function line(a: Activity): string {
-    const who = a.by === me ? "You" : firstName(a.by);
-    const e = a.expenseId ? state.expenses.find((x) => x.id === a.expenseId) : undefined;
-    switch (a.type) {
-      case "expense_added": return `${who} added ${a.text}`;
-      case "expense_edited": return `${who} edited ${a.text}`;
-      case "expense_deleted": return `${who} deleted ${a.text}`;
-      case "expense_restored": return `${who} restored ${a.text}`;
-      case "expense_repeated": return `${a.text} repeated`;
-      case "commented": return `${who} commented${e ? ` on ${e.kind === "settlement" ? "a payment" : e.description}` : ""}: ${a.text}`;
-      case "group_created": return `${who} created ${a.text}`;
-      case "group_edited": return `${who} edited ${a.text}`;
-      case "group_archived": return `${who} archived ${a.text}`;
-      case "group_restored": return `${who} brought back ${a.text}`;
-      case "settled": {
-        if (!e) return `${who} recorded a payment`;
-        const from = +Object.keys(e.payers)[0], to = +Object.keys(e.shares)[0];
-        return `${from === me ? "You" : firstName(from)} paid ${to === me ? "you" : firstName(to)} ${money(e.amount, e.currency)}`;
-      }
-    }
-  }
+  const line = (a: Activity) => story(a, state, firstName);
   async function restore(id: string) {
     setBusy(id);
     if (await run({ type: "restoreExpense", id })) toast("Restored");

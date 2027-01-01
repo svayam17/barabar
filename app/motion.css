@@ -42,7 +42,6 @@
 @media (hover: hover) { .m-item:hover { background: #eeeeeb; } }
 .m-lead { width: 22px; flex: none; display: grid; place-items: center; } .m-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m-rule { height: 1px; margin: 6px 10px; background: var(--line); }
-@keyframes m-pop { from { opacity: 0; transform: scale(.9); filter: blur(8px); } }
 
 /* Saving ring */
 .m-ring { color: #fff; display: block; }
@@ -52,6 +51,10 @@
 .m-done circle { stroke-dashoffset: 0; } .m-done path { stroke-dashoffset: 0; opacity: 1; }
 @keyframes m-spin { from { transform: rotate(-90deg); } to { transform: rotate(270deg); } }
 
+.m-panel { animation: m-rise .62s var(--spring); } .m-back { transition: transform .6s var(--spring), opacity .2s; }
+.m-menu { animation: m-pop .5s var(--spring); border-radius: 22px; background: rgba(251,251,250,.86); -webkit-backdrop-filter: saturate(1.8) blur(24px); backdrop-filter: saturate(1.8) blur(24px); }
+@keyframes m-pop { from { opacity: 0; transform: scale(.2); filter: blur(10px); } 35% { opacity: 1; filter: none; } }
+.m-menu.m-shut { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .m-arrive, .m-shade, .m-panel, .m-menu, .m-spin { animation: none !important; }
   .m-back, .m-menu.m-shut, .m-ring circle, .m-ring path { transition: none !important; }
@@ -59,3 +62,6 @@
 
 /* Done sticks to the bottom of a long list, but not while typing: there it would cover the results. */
 .m-done { position: sticky; } .m-typing .m-done { position: static; }
+/* menu lines follow one another in */
+.m-item { animation: m-in .3s cubic-bezier(.22, 1, .36, 1) backwards; } .m-item:nth-child(2) { animation-delay: .03s; } .m-item:nth-child(3) { animation-delay: .06s; } .m-item:nth-child(4) { animation-delay: .09s; } .m-item:nth-child(5) { animation-delay: .12s; } .m-item:nth-child(n+6) { animation-delay: .15s; }
+@keyframes m-in { from { opacity: 0; transform: translateY(-7px); } }

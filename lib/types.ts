@@ -41,6 +41,7 @@ export interface Activity {
   groupId: string | null; expenseId: string | null; text: string; // text = expense description, group name, or comment
 }
 export interface State {
+  print: string; // changes whenever anything below does
   me: PersonId; isAdmin: boolean; people: Person[]; groups: Group[]; expenses: Expense[]; // includes deleted ones, flagged
   activity: Activity[]; today: string;
   space: { name: string; code: string | null; canAdd: boolean }; // code is null for the fixed team
