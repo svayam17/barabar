@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { BASE } from "./lib/base.ts";
 
 const dev = process.env.NODE_ENV !== "production";
 const csp = [
@@ -16,6 +17,9 @@ const csp = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  basePath: BASE,
+  // The old address keeps working.
+  async redirects() { return [{ source: "/", destination: BASE, basePath: false, permanent: false }]; },
   async headers() {
     return [{
       source: "/:path*",

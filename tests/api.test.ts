@@ -79,7 +79,7 @@ test("setup step shows when the team code is missing or short", async () => {
 
 test("wrong codes and PINs are limited", async () => {
   const x = new Browser(); x.ip = "9.9.9.9";
-  for (let i = 0; i < 10; i++) assert.equal((await x.session({ code: `no-${i}` })).status, 403);
+  for (let i = 0; i < 30; i++) assert.equal((await x.session({ code: `no-${i}` })).status, 403);
   assert.equal((await x.session({ code: "right-code" })).status, 429);
   const y = await new Browser().signIn(20, "5555");
   await y.session({ code: "right-code" });
@@ -91,6 +91,8 @@ test("wrong codes and PINs are limited", async () => {
 test("other sites, tampered cookies and odd bodies are refused", async () => {
   const send = (h: Record<string, string>) => act.POST(a.req("/api/do", "POST", { type: "setUpi", upi: "" }, h));
   assert.equal((await send({ origin: "https://evil.test" })).status, 403);
+  assert.equal((await send({ origin: "https://soconn.in.evil.test" })).status, 403);
+  assert.equal((await send({ origin: "https://soconn.in" })).status, 200);
   assert.equal((await send({ "content-type": "text/plain" })).status, 415);
   assert.equal((await a.do({ type: "setUpi", upi: "x".repeat(3_200_000) })).status, 413);
   const t = new Browser(); t.jar.set("bb_session", a.jar.get("bb_session")!.replace(/^1~/, "2~"));
@@ -217,4 +219,13 @@ test("everyone is in the trip group, and updating an older database keeps its da
   const before = await counts(); assert.ok(Number(before.e) > 0 && Number(before.p) > 0);
   await again();
   assert.deepEqual(await counts(), before); assert.equal((await trip()).members.length, 24);
+});
+
+test("the same save sent twice counts once", async () => {
+  const key = "11111111-2222-4333-8444-555555555555", save = expense({ key, payers: { 21: 1000 }, amount: 1000, split: { mode: "equal", people: [21, 22] } });
+  const x = await new Browser().signIn(21), y = await new Browser().signIn(23);
+  assert.equal(ok(await x.do(save)), key);
+  assert.equal(ok(await x.do(save)), key);
+  assert.equal((await x.state()).expenses.length, 1);
+  assert.notEqual((await y.do(save)).status, 200); // someone else's key tells them nothing
 });

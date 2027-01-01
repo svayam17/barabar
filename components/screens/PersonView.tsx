@@ -1,4 +1,5 @@
 "use client";
+import { BASE } from "@/lib/base";
 import { useState } from "react";
 import type { Currency, PersonId } from "@/lib/types";
 import { allDebts } from "@/lib/split";
@@ -29,7 +30,7 @@ export default function PersonView({ id }: { id: PersonId }) {
     if (ok) { setConfirm(false); toast(`Settled up with ${first}`); }
   }
   async function remind() {
-    const text = `Hi ${first}, a reminder that you owe me ${owed.map(([c, v]) => money(v, c)).join(" and ")} on Barabar. ${location.origin}`;
+    const text = `Hi ${first}, a reminder that you owe me ${owed.map(([c, v]) => money(v, c)).join(" and ")} on Splitright. ${location.origin}${BASE}`;
     if (navigator.share) {
       try { await navigator.share({ text }); return; } catch (e) { if ((e as Error).name === "AbortError") return; }
     }
@@ -46,7 +47,6 @@ export default function PersonView({ id }: { id: PersonId }) {
       </div>
       {id !== me && (
         <div className="wrap" style={{ marginTop: 18 }}>
-          <button className="btn primary" onClick={() => go({ name: "expenseForm", withPerson: id })}>Add expense</button>
           {debts.length > 0
             ? <button className="btn" onClick={() => setConfirm(true)}>Settle everything</button>
             : <button className="btn" onClick={() => go({ name: "settle", person: id })}>Record a payment</button>}

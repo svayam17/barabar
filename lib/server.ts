@@ -136,6 +136,7 @@ export interface Done { id?: string; cookies?: string[] }
 
 async function saveExpense(me: number, raw: Raw): Promise<Done> {
   const id = raw.id === undefined ? null : uuid(raw.id, "expense");
+  const key = id || raw.key === undefined ? null : uuid(raw.key, "expense");
   const groupId = raw.groupId === null || raw.groupId === undefined ? null : uuid(raw.groupId, "group");
   const description = text(raw.description, 120, "Description");
   const notes = text(raw.notes, 1000, "Notes", false);
@@ -185,8 +186,14 @@ async function saveExpense(me: number, raw: Raw): Promise<Done> {
           shares=$8, split=$9, participants=$10, notes=$11, repeat=$12, repeat_day=$13, next_date=$14, has_receipt=$15,
           version=version+1, updated_at=now() where id=$16 returning id`, [...values, id])
       : await db.query(`insert into expenses (group_id, description, category, currency, amount, date, payers, shares, split,
-          participants, notes, repeat, repeat_day, next_date, has_receipt, kind, created_by)
-          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'expense',$16) returning id`, [...values, me]);
+          participants, notes, repeat, repeat_day, next_date, has_receipt, kind, created_by, id)
+          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'expense',$16,coalesce($17::uuid, gen_random_uuid()))
+          on conflict (id) do nothing returning id`, [...values, me, key]);
+    if (!rows[0]) { // the same save arriving again: the first one counted
+      const { rows: same } = await db.query("select 1 from expenses where id = $1 and created_by = $2", [key, me]);
+      if (!same[0]) throw bad("That didn't save. Try again.");
+      return { id: key! };
+    }
     const eid: string = rows[0].id;
     if (receipt) await db.query("insert into receipts values ($1,$2) on conflict (expense_id) do update set data = excluded.data", [eid, receipt]);
     if (receipt === null && old) await db.query("delete from receipts where expense_id = $1", [eid]);

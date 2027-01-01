@@ -1,4 +1,5 @@
 "use client";
+import { BASE } from "@/lib/base";
 import { useEffect, useState, type FormEvent } from "react";
 import type { Session } from "@/lib/types";
 import { SoconnLogo } from "../SoconnLogo";
@@ -12,14 +13,14 @@ export default function Login({ onIn }: { onIn: () => void }) {
   const [s, setS] = useState<Session | null>(null);
   const [value, setValue] = useState(""), [again, setAgain] = useState(""), [who, setWho] = useState<number | null>(null);
   const [q, setQ] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const load = () => { setError(""); fetch("/api/session", { cache: "no-store" }).then((r) => r.json()).then((x: Session) => (x.step === "in" ? onIn() : setS(x))).catch(() => setError("No connection. Check your internet and try again.")); };
+  const load = () => { setError(""); fetch(BASE + "/api/session", { cache: "no-store" }).then((r) => r.json()).then((x: Session) => (x.step === "in" ? onIn() : setS(x))).catch(() => setError("No connection. Check your internet and try again.")); };
   useEffect(load, []); // eslint-disable-line
   const chosen = s?.step === "person" ? s.people.find((p) => p.id === who) : undefined;
 
   async function send(body: object) {
     setBusy(true); setError("");
     try {
-      const r = await fetch("/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+      const r = await fetch(BASE + "/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json();
       if (!r.ok) setError(j.error ?? "That didn't work. Try again.");
       else if (j.step === "in") onIn();
@@ -39,7 +40,7 @@ export default function Login({ onIn }: { onIn: () => void }) {
     <main className="sky" style={{ minHeight: "100dvh", display: "flex", flexDirection: "column" }}>
       <Petals />
       <div className="page" style={{ width: "100%", flex: 1, display: "flex", flexDirection: "column", position: "relative", paddingTop: "calc(24px + env(safe-area-inset-top))", paddingBottom: 24 }}>
-        <span className="wordmark">Barabar.</span>
+        <span className="wordmark">Splitright.</span>
         <h1 className="hero-line" style={{ marginTop: "9vh", marginBottom: 32 }}>Split it.<em>Settle it.</em></h1>
         <div style={{ background: "var(--paper)", color: "var(--ink)", borderRadius: 18, padding: 20, marginTop: "auto" }}>
           {!s && (error ? <div className="stack"><p className="error">{error}</p><button className="btn dark" onClick={load}>Try again</button></div> : <p className="soft">Loading</p>)}

@@ -28,7 +28,7 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
   const [amt, setAmt] = useState(amount ? plain(amount) : ""), [currency, setCurrency] = useState<Currency>(c0 ?? group?.currency ?? "INR");
   const [date, setDate] = useState(state.today), [notes, setNotes] = useState(""), [busy, setBusy] = useState(false);
   const value = parseMoney(amt) ?? 0, upi = who(to).upi;
-  const upiLink = from === me && currency === "INR" && upi && value > 0 ? `upi://pay?${new URLSearchParams({ pa: upi, pn: who(to).name, am: (value / 100).toFixed(2), cu: "INR", tn: "Barabar" }).toString().replace(/\+/g, "%20").replace("%40", "@")}` : null;
+  const upiLink = from === me && currency === "INR" && upi && value > 0 ? `upi://pay?${new URLSearchParams({ pa: upi, pn: who(to).name, am: (value / 100).toFixed(2), cu: "INR", tn: "Splitright" }).toString().replace(/\+/g, "%20").replace("%40", "@")}` : null;
   async function save() {
     if (!value) return toast("Enter an amount above zero.");
     if (from === to) return toast("Choose two different people.");

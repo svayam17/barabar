@@ -1,5 +1,5 @@
 import {
-  clearCode, clearCodeTries, clearPinTries, clearSession, codeCookie, codeMatches, countCodeTry, countPinTry, currentPerson,
+  clearCode, clearCodeTries, clearOldSession, clearPinTries, clearSession, codeCookie, codeMatches, countCodeTry, countPinTry, currentPerson,
   hasCode, hashPin, missingSetup, pinMatches, sessionCookie,
 } from "../../../lib/auth.ts";
 import { pool, ready } from "../../../lib/db.ts";
@@ -52,5 +52,5 @@ export const POST = route(async (req) => {
 
 export const DELETE = route(async (req) => {
   sameSite(req);
-  return json({ step: "code" } satisfies Session, 200, [clearSession(), clearCode()]);
+  return json({ step: "code" } satisfies Session, 200, [clearOldSession(), clearSession(), clearCode()]);
 });

@@ -1,4 +1,5 @@
 import { createHash, createHmac, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { BASE } from "./base.ts";
 import { databaseUrl, pool, ready } from "./db.ts";
 import { HttpError } from "./http.ts";
 import { PEOPLE } from "./people.ts";
@@ -37,8 +38,8 @@ const seal = (secret: string, purpose: string, parts: (string | number)[], secon
   const body = [...parts, Math.floor(Date.now() / 1000) + seconds].join("~");
   return `${body}~${sign(secret, purpose, body)}`;
 };
-const cookie = (name: string, value: string, seconds: number) =>
-  `${name}=${value}; Path=/; Max-Age=${seconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
+const cookie = (name: string, value: string, seconds: number, path = BASE) =>
+  `${name}=${value}; Path=${path}; Max-Age=${seconds}; HttpOnly; SameSite=Lax${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
 function readCookie(req: Request, name: string): string | undefined {
   for (const part of (req.headers.get("cookie") ?? "").split(";")) {
     const [k, ...v] = part.trim().split("=");
@@ -54,6 +55,8 @@ export const codeCookie = async () => {
   return cookie(CODE, seal(secret, "code", [hash(teamCode()).toString("hex").slice(0, 16)], CODE_SECONDS), CODE_SECONDS);
 };
 export const clearSession = () => cookie(SESSION, "", 0);
+/** Sessions made before the app moved to its own path. */
+export const clearOldSession = () => cookie(SESSION, "", 0, "/");
 export const clearCode = () => cookie(CODE, "", 0);
 
 export async function hasCode(req: Request): Promise<boolean> {
@@ -107,7 +110,8 @@ const clear = (...keys: string[]) =>
 const ipOf = (req: Request) =>
   (req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown").trim().slice(0, 64);
 export async function countCodeTry(req: Request) {
-  await count(`code:${ipOf(req)}`, 10, 900, "Too many tries. Wait 15 minutes, then try again.");
+  // Behind the website many people can share one address, so this stays roomy.
+  await count(`code:${ipOf(req)}`, 30, 900, "Too many tries. Wait 15 minutes, then try again.");
   await count("code:all", 300, 900, "Too many tries. Wait 15 minutes, then try again.");
 }
 export const clearCodeTries = (req: Request) => clear(`code:${ipOf(req)}`);

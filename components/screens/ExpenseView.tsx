@@ -1,4 +1,5 @@
 "use client";
+import { BASE } from "@/lib/base";
 import { useState, type FormEvent } from "react";
 import { categoryLabel, longDate, money } from "@/lib/format";
 import { useApp } from "../store";
@@ -24,7 +25,7 @@ export default function ExpenseView({ id }: { id: string }) {
       {g && <button className="link" onClick={() => go({ name: "group", id: g.id })}>{g.name}</button>}
       {e.repeat !== "none" && <p className="soft">{REPEAT[e.repeat]}</p>}
       {e.notes && <p className="note" style={{ marginTop: 14, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.notes}</p>}
-      {e.hasReceipt && <button onClick={() => setZoom(true)} style={{ marginTop: 16 }} aria-label="Open receipt"><img src={`/api/receipt/${id}?v=${e.version}`} alt="Receipt" style={{ height: 120, borderRadius: 12, display: "block" }} /></button>}
+      {e.hasReceipt && <button onClick={() => setZoom(true)} style={{ marginTop: 16 }} aria-label="Open receipt"><img src={`${BASE}/api/receipt/${id}?v=${e.version}`} alt="Receipt" style={{ height: 120, borderRadius: 12, display: "block" }} /></button>}
       {!pay && <>
         <Section title="Paid" dot="red">{payers.map(([p, v]) => <div key={p} className="item" style={{ minHeight: 56 }}><Avatar id={p} size={34} /><span className="item-title grow">{nameOf(p)}</span><Money amount={v} currency={e.currency} /></div>)}</Section>
         <Section title={e.split ? MODE[e.split.mode] : "Split"}>{shares.map(([p, v]) => <div key={p} className="item" style={{ minHeight: 56 }}><Avatar id={p} size={34} /><span className="item-title grow">{nameOf(p)}</span><Money amount={v} currency={e.currency} /></div>)}
@@ -36,7 +37,7 @@ export default function ExpenseView({ id }: { id: string }) {
       <p className="small soft" style={{ marginTop: 24 }}>Added by {nameOf(e.createdBy) === "You" ? "you" : nameOf(e.createdBy)}</p>
       {!e.deleted && <button className="btn danger wide" style={{ marginTop: 14 }} onClick={() => setAsk(true)}>{pay ? "Delete payment" : "Delete expense"}</button>}
       {ask && <Sheet title="Delete this?" onClose={() => setAsk(false)}><p className="soft" style={{ marginBottom: 18 }}>Everyone's balances change straight away. You can restore it later from Activity.</p><button className="btn danger wide" disabled={busy} onClick={remove}>{pay ? "Delete payment" : "Delete expense"}</button></Sheet>}
-      {zoom && <Sheet title="Receipt" onClose={() => setZoom(false)}><img src={`/api/receipt/${id}?v=${e.version}`} alt="Receipt" style={{ width: "100%", borderRadius: 12 }} /></Sheet>}
+      {zoom && <Sheet title="Receipt" onClose={() => setZoom(false)}><img src={`${BASE}/api/receipt/${id}?v=${e.version}`} alt="Receipt" style={{ width: "100%", borderRadius: 12 }} /></Sheet>}
     </div>
   );
 }

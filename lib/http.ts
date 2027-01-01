@@ -1,3 +1,5 @@
+import { SITES } from "./base.ts";
+
 export class HttpError extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }
@@ -32,7 +34,7 @@ export function sameSite(req: Request) {
   const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
   let from = "";
   try { from = new URL(origin ?? "").host; } catch { /* handled below */ }
-  if (!from || from !== host) throw new HttpError(403, "That request didn't come from this app.");
+  if (!from || (from !== host && !SITES.includes(from))) throw new HttpError(403, "That request didn't come from this app.");
 }
 
 const LIMIT = 3 * 1024 * 1024;

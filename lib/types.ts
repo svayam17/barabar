@@ -46,6 +46,7 @@ export interface State {
 export interface ExpenseInput {
   id?: string; version?: number; groupId: string | null; description: string; category: Category;
   currency: Currency; amount: number; date: string; payers: Amounts; split: Split; notes: string; repeat: Repeat;
+  key?: string; // uuid for a new expense; sending the same one again never adds it twice
   receipt?: string | null; // JPEG data URL; null removes; undefined leaves as is
 }
 // POST /api/do  body = Action  ->  200 { ok: true, id?: string } | 4xx { error: string }

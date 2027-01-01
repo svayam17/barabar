@@ -1,10 +1,12 @@
 "use client";
+import { BASE } from "@/lib/base";
 import { useMemo, useState } from "react";
 import { allDebts, netsOf } from "@/lib/split";
-import { CATEGORIES, categoryLabel, money, monthLabel } from "@/lib/format";
+import { CATEGORIES, categoryLabel, money } from "@/lib/format";
 import type { Currency } from "@/lib/types";
 import { useApp } from "../store";
-import { Avatar, Empty, ExpenseRow, Header, Money, Section } from "../ui";
+import { Roll } from "../motion";
+import { Avatar, Empty, ExpenseRow, dayLabel, Header, Money, Section } from "../ui";
 import { myNets } from "./Groups";
 
 export default function GroupView({ id }: { id: string }) {
@@ -20,7 +22,7 @@ export default function GroupView({ id }: { id: string }) {
   const shown = list.filter((e) => (!cat || (e.kind === "expense" && e.category === cat)) && (!q || `${e.description} ${e.notes} ${Object.keys({ ...e.payers, ...e.shares }).map((p) => nameOf(+p)).join(" ")}`.toLowerCase().includes(q.toLowerCase())));
   const spend = (c: Currency) => list.filter((e) => e.kind === "expense" && e.currency === c);
   const share = async () => {
-    const text = `${g.name} on Barabar\n${debts.length ? debts.map((d) => `${nameOf(d.from) === "You" ? firstName(me) : firstName(d.from)} pays ${firstName(d.to)} ${money(d.amount, d.currency)}`).join("\n") : "Everyone is even."}\n${location.origin}`;
+    const text = `${g.name} on Splitright\n${debts.length ? debts.map((d) => `${nameOf(d.from) === "You" ? firstName(me) : firstName(d.from)} pays ${firstName(d.to)} ${money(d.amount, d.currency)}`).join("\n") : "Everyone is even."}\n${location.origin}${BASE}`;
     try { if (navigator.share) await navigator.share({ text }); else { await navigator.clipboard.writeText(text); toast("Balances copied"); } } catch { /* closed the share sheet */ }
   };
   return (
@@ -31,13 +33,14 @@ export default function GroupView({ id }: { id: string }) {
         <span className="row" style={{ gap: 0 }}>{g.members.slice(0, 5).map((m, i) => <span key={m} style={{ marginLeft: i ? -8 : 0, borderRadius: "50%", border: "2px solid var(--paper)" }}><Avatar id={m} size={30} /></span>)}{g.members.length > 5 && <span className="small soft" style={{ marginLeft: 6 }}>+{g.members.length - 5}</span>}</span>
       </div>
       {g.archived && <p className="note" style={{ marginBottom: 16 }}>This group is archived. <button className="link" style={{ minHeight: 0 }} onClick={() => run({ type: "archiveGroup", id, archived: false })}>Bring it back</button></p>}
-      <div className="two"><button className="btn dark" onClick={() => go({ name: "expenseForm", groupId: id })}>Add expense</button><button className="btn" onClick={() => go({ name: "settle", groupId: id })}>Settle up</button></div>
+      <button className="btn dark pill" onClick={() => go({ name: "settle", groupId: id })}>Settle up</button>
       <div className="wrap" role="group" aria-label="View" style={{ marginTop: 20 }}>{(["expenses", "balances", "totals"] as const).map((t) => <button key={t} className="chip" aria-pressed={tab === t} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
       {tab === "expenses" && <>
         {list.length > 4 && <div className="two" style={{ marginTop: 16 }}><input className="input" type="search" placeholder="Search" aria-label="Search expenses" value={q} onChange={(e) => setQ(e.target.value)} /><select className="input" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>}
-        {!list.length && <Empty title="No expenses yet" text="Add the first one and everyone in the group sees it." />}
+        {!list.length && <Empty title="No expenses yet" text="Swipe up to add the first one. Everyone in the group sees it." />}
         {list.length > 0 && !shown.length && <Empty title="Nothing matches" text="Try another word or category." />}
-        {[...new Set(shown.map((e) => e.date.slice(0, 7)))].map((m) => <Section key={m} title={monthLabel(m + "-01")}>{shown.filter((e) => e.date.startsWith(m)).map((e) => <ExpenseRow key={e.id} e={e} />)}</Section>)}
+        {[...new Set(shown.map((e) => e.date))].map((day) => { const list = shown.filter((e) => e.date === day), spent = list.filter((e) => e.kind === "expense" && e.currency === g.currency).reduce((t, e) => t + e.amount, 0);
+          return <Section key={day} title={dayLabel(day, state.today)} action={spent > 0 && <span className="soft num"><Roll value={money(spent, g.currency)} /></span>}>{list.map((e) => <ExpenseRow key={e.id} e={e} showDate={false} />)}</Section>; })}
       </>}
       {tab === "balances" && <>
         <Section title="Who pays whom" dot="red" action={debts.length > 0 && <button className="link" onClick={share}>Share</button>}>
