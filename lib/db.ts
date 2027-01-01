@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { PEOPLE } from "./people.ts";
 import { TRIP_GROUP } from "./types.ts";
 
-const SCHEMA_VERSION = `2-${PEOPLE.length}`;
+const SCHEMA_VERSION = `3-${PEOPLE.length}`;
 export type Db = pg.PoolClient;
 
 export const databaseUrl = () => process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
@@ -59,6 +59,7 @@ create table if not exists expenses (
   repeat_day int, next_date text, has_receipt boolean not null default false,
   created_by int not null references people(id), created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(), deleted boolean not null default false);
+alter table expenses add column if not exists series uuid;
 create index if not exists expenses_group on expenses (group_id);
 create index if not exists expenses_people on expenses using gin (participants);
 create index if not exists expenses_due on expenses (next_date) where next_date is not null;
@@ -88,6 +89,12 @@ async function prepare(): Promise<string> {
     await db.query(`insert into groups (id, name, color, members, simplify, currency, created_by)
       values ($1, 'Manali trip', 'blue', $2, true, 'INR', 2) on conflict (id) do nothing`, [TRIP_GROUP, PEOPLE.map((p) => p.id)]);
     await db.query("insert into app_settings values ('secret', $1) on conflict do nothing", [randomBytes(32).toString("hex")]);
+    // Copies made before there was a series: tie each set together by what repeating never changes.
+    await db.query(`update expenses e set series = s.first from (
+        select group_id, description, created_by, amount, currency, (array_agg(id order by date, created_at))[1] as first from expenses
+        where kind = 'expense' and id in (select expense_id from activity where type = 'expense_repeated') group by 1, 2, 3, 4, 5) s
+      where e.series is null and e.kind = 'expense' and e.group_id is not distinct from s.group_id and e.description = s.description
+        and e.created_by = s.created_by and e.amount = s.amount and e.currency = s.currency`);
     await db.query("insert into app_settings values ('schema', $1) on conflict (key) do update set value = excluded.value", [SCHEMA_VERSION]);
     return (await db.query("select value from app_settings where key = 'secret'")).rows[0].value as string;
   });

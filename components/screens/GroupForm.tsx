@@ -16,6 +16,7 @@ export function PeoplePicker({ ids, picked, onToggle, locked }: { ids: number[];
 export default function GroupForm({ id }: { id?: string }) {
   const { state, me, run, go, back, toast } = useApp();
   const g = state.groups.find((x) => x.id === id);
+  const [seen] = useState(g?.members);
   const [name, setName] = useState(g?.name ?? ""), [color, setColor] = useState<Group["color"]>(g?.color ?? "blue");
   const [members, setMembers] = useState<number[]>(g?.members ?? [me]), [simplify, setSimplify] = useState(g?.simplify ?? true);
   const [currency, setCurrency] = useState<Currency>(g?.currency ?? "INR"), [busy, setBusy] = useState(false), [more, setMore] = useState(!!g);
@@ -24,10 +25,11 @@ export default function GroupForm({ id }: { id?: string }) {
     if (!name.trim()) return toast("Give the group a name.");
     if (members.length < 2) return toast("Add at least one more person.");
     setBusy(true);
-    const r = await run({ type: "saveGroup", group: { id: g?.id, name: name.trim(), color, members, simplify, currency } });
+    const r = await run({ type: "saveGroup", group: { id, name: name.trim(), color, members, simplify, currency, seen } });
     setBusy(false);
-    if (r) { toast(g ? "Group saved" : "Group created"); g ? back() : go({ name: "group", id: r.id! }, { replace: true }); }
+    if (r) { toast(id ? "Group saved" : "Group created"); id ? back() : go({ name: "group", id: r.id! }, { replace: true }); }
   }
+  if (id && !g) return <div className="page"><Header title="Group" italic="not found." /><p className="soft">You're no longer in this group.</p></div>;
   return (
     <div className="page">
       <Header title={g ? "Edit" : "New"} italic="group." back />

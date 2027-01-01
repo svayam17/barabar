@@ -4,13 +4,14 @@ import { useState } from "react";
 import type { Currency, PersonId } from "@/lib/types";
 import { allDebts } from "@/lib/split";
 import { money } from "@/lib/format";
-import { useApp } from "../store";
+import { useApp, useSendKey } from "../store";
 import { Avatar, Empty, ExpenseRow, Header, Money, Section, Sheet } from "../ui";
 
 export default function PersonView({ id }: { id: PersonId }) {
-  const { state, me, person, firstName, go, run, toast } = useApp();
+  const { state, me, person, firstName, go, run, refresh, toast } = useApp();
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
+  const send = useSendKey();
   if (!state.people.some((p) => p.id === id)) return <main className="page"><Header title="Not found" back /><Empty title="This person isn't on the list" /></main>;
 
   const first = firstName(id);
@@ -23,11 +24,13 @@ export default function PersonView({ id }: { id: PersonId }) {
   const shared = state.expenses.filter((e) => !e.deleted && [me, id].every((p) => e.payers[p] || e.shares[p]))
     .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
 
-  async function settleAll() {
+  const [twice, setTwice] = useState("");
+  async function settleAll(sure = false) {
     setBusy(true);
-    const ok = await run({ type: "settle", date: state.today, notes: "", payments: debts.map(({ from, to, amount, currency, groupId }) => ({ from, to, amount, currency, groupId })) });
+    const pay = { date: state.today, notes: "", payments: debts.map(({ from, to, amount, currency, groupId }) => ({ from, to, amount, currency, groupId })) };
+    const ok = await run({ type: "settle", ...pay, key: send.keyFor(pay), sure }, 0, (q) => { setConfirm(false); setTwice(q); refresh(); });
     setBusy(false);
-    if (ok) { setConfirm(false); toast(`Settled up with ${first}`); }
+    if (ok) { send.done(); setConfirm(false); setTwice(""); toast(`Settled up with ${first}`); }
   }
   async function remind() {
     const text = `Hi ${first}, a reminder that you owe me ${owed.map(([c, v]) => money(v, c)).join(" and ")} on Splitright. ${location.origin}${BASE}`;
@@ -70,6 +73,7 @@ export default function PersonView({ id }: { id: PersonId }) {
       <Section title="Shared expenses">
         {shared.length ? shared.map((e) => <ExpenseRow key={e.id} e={e} showGroup />) : <Empty title="Nothing shared yet" text={`Expenses you split with ${first} show up here.`} />}
       </Section>
+      {twice && <Sheet title="Already recorded" onClose={() => setTwice("")}><p className="soft" style={{ marginBottom: 18 }}>{twice}</p><div className="stack"><button className="btn dark wide" onClick={() => setTwice("")}>Don't record it</button>{debts.length > 0 && <button className="btn wide" disabled={busy} onClick={() => settleAll(true)}>Record it again</button>}</div></Sheet>}
       {confirm && (
         <Sheet title="Settle everything" onClose={() => setConfirm(false)}>
           <p className="soft">This records {debts.length === 1 ? "this payment" : `these ${debts.length} payments`} as already made. It doesn't move any money.</p>
@@ -81,7 +85,7 @@ export default function PersonView({ id }: { id: PersonId }) {
               </div>
             ))}
           </div>
-          <button className="btn primary wide" disabled={busy || !debts.length} onClick={settleAll}>{busy ? "Recording" : debts.length === 1 ? "Record payment" : "Record payments"}</button>
+          <button className="btn primary wide" disabled={busy || !debts.length} onClick={() => settleAll()}>{busy ? "Recording" : debts.length === 1 ? "Record payment" : "Record payments"}</button>
         </Sheet>
       )}
     </main>

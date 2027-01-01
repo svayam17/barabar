@@ -13,7 +13,7 @@ export default function Login({ onIn }: { onIn: () => void }) {
   const [s, setS] = useState<Session | null>(null);
   const [value, setValue] = useState(""), [again, setAgain] = useState(""), [who, setWho] = useState<number | null>(null);
   const [q, setQ] = useState(""), [error, setError] = useState(""), [busy, setBusy] = useState(false);
-  const load = () => { setError(""); fetch(BASE + "/api/session", { cache: "no-store" }).then((r) => r.json()).then((x: Session) => (x.step === "in" ? onIn() : setS(x))).catch(() => setError("No connection. Check your internet and try again.")); };
+  const load = () => { setError(""); setS(null); fetch(BASE + "/api/session", { cache: "no-store" }).then(async (r) => { const j = await r.json().catch(() => ({})); if (!r.ok) { setError(j.error ?? "The app isn't answering. Try again in a moment."); return null; } return j as Session; }).then((x) => x && (x.step === "in" ? onIn() : setS(x))).catch(() => setError("No connection. Check your internet and try again.")); };
   useEffect(load, []); // eslint-disable-line
   const chosen = s?.step === "person" ? s.people.find((p) => p.id === who) : undefined;
 
@@ -22,7 +22,8 @@ export default function Login({ onIn }: { onIn: () => void }) {
     try {
       const r = await fetch(BASE + "/api/session", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const j = await r.json();
-      if (!r.ok) setError(j.error ?? "That didn't work. Try again.");
+      if (r.status === 401) { setS({ step: "code" }); setWho(null); setValue(""); setAgain(""); setError("That took a while. Enter the team code again."); }
+      else if (!r.ok) setError(j.error ?? "That didn't work. Try again.");
       else if (j.step === "in") onIn();
       else { setS(j); setValue(""); }
     } catch { setError("No connection. Check your internet and try again."); }

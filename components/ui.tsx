@@ -27,6 +27,8 @@ export function Money({ amount, currency = "INR", tone }: { amount: number; curr
   const t = tone === "auto" ? (amount > 0 ? "owed" : amount < 0 ? "owe" : "") : tone ?? "";
   return <span className={`amount ${t}`}>{money(Math.abs(amount), currency)}</span>;
 }
+/** A large amount in a half-width box, smaller when it is long. */
+export const Big = ({ children }: { children: string }) => <span className="big" data-long={children.length > 10}>{children}</span>;
 export function Header({ title, italic, back = true, action }: { title: string; italic?: string; back?: boolean; action?: ReactNode }) {
   const app = useApp();
   return (
@@ -51,7 +53,7 @@ export function ExpenseRow({ e, showGroup, showDate = true }: { e: Expense; show
   const short = (id: number) => (id === me ? "You" : firstName(id));
   const to = Number(Object.keys(e.shares)[0]), pay = e.kind === "settlement";
   const sub = [pay ? "Settled up" : `${payers.length > 1 ? `${payers.length} people` : short(payers[0])} paid ${money(e.amount, e.currency)}`,
-    showGroup && state.groups.find((g) => g.id === e.groupId)?.name, showDate && dayLabel(e.date, state.today)].filter(Boolean).join(", ");
+    showDate && dayLabel(e.date, state.today), showGroup && state.groups.find((g) => g.id === e.groupId)?.name].filter(Boolean).join(", ");
   return (
     <button className="item" onClick={() => go({ name: "expense", id: e.id })}>
       <span className="grow"><span className="item-title ellipsis" style={{ display: "block" }}>{pay ? `${short(payers[0])} paid ${to === me ? "you" : firstName(to)}` : e.description}</span><span className="item-sub ellipsis" style={{ display: "block" }}>{sub}</span></span>

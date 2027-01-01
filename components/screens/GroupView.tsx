@@ -1,18 +1,23 @@
 "use client";
 import { BASE } from "@/lib/base";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { allDebts, netsOf } from "@/lib/split";
 import { CATEGORIES, categoryLabel, money } from "@/lib/format";
 import type { Currency } from "@/lib/types";
 import { useApp } from "../store";
 import { Roll } from "../motion";
-import { Avatar, Empty, ExpenseRow, dayLabel, Header, Money, Section } from "../ui";
+import { Avatar, Big, Empty, ExpenseRow, dayLabel, Header, Money, Section } from "../ui";
 import { myNets } from "./Groups";
 
+type Tab = "expenses" | "balances" | "totals";
+/** What each group was showing, for when you come back to it. */
+const kept = new Map<string, { tab: Tab; q: string; cat: string }>();
 export default function GroupView({ id }: { id: string }) {
-  const { state, me, go, nameOf, firstName, run, toast } = useApp();
-  const [tab, setTab] = useState<"expenses" | "balances" | "totals">("expenses");
-  const [q, setQ] = useState(""), [cat, setCat] = useState("");
+  const { state, me, go, nameOf, firstName, run, toast, cameBack } = useApp();
+  const was = cameBack ? kept.get(id) : undefined;
+  const [tab, setTab] = useState<Tab>(was?.tab ?? "expenses");
+  const [q, setQ] = useState(was?.q ?? ""), [cat, setCat] = useState(was?.cat ?? "");
+  useEffect(() => { kept.set(id, { tab, q, cat }); }, [id, tab, q, cat]);
   const g = state.groups.find((x) => x.id === id);
   const list = useMemo(() => state.expenses.filter((e) => e.groupId === id && !e.deleted).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)), [state, id]);
   const debts = useMemo(() => allDebts(list, state.groups), [list, state.groups]);
@@ -28,7 +33,7 @@ export default function GroupView({ id }: { id: string }) {
   return (
     <div className="page">
       <Header title={g.name} back action={<button className="btn sm" onClick={() => go({ name: "groupForm", id })}>Edit group</button>} />
-      <div className="row between" style={{ marginBottom: 18 }}>
+      <div className="row between" style={{ marginBottom: 18, flexWrap: "wrap" }}>
         <div>{nets.length ? nets.map(([c, v]) => <p key={c}>{v > 0 ? "You're owed " : "You owe "}<Money amount={v} currency={c} tone="auto" /></p>) : <p className="soft">You're even here</p>}</div>
         <span className="row" style={{ gap: 0 }}>{g.members.slice(0, 5).map((m, i) => <span key={m} style={{ marginLeft: i ? -8 : 0, borderRadius: "50%", border: "2px solid var(--paper)" }}><Avatar id={m} size={30} /></span>)}{g.members.length > 5 && <span className="small soft" style={{ marginLeft: 6 }}>+{g.members.length - 5}</span>}</span>
       </div>
@@ -48,14 +53,15 @@ export default function GroupView({ id }: { id: string }) {
           {debts.map((d, i) => <div key={i} className="item"><Avatar id={d.from} size={34} /><span className="grow"><span className="item-title" style={{ display: "block" }}>{nameOf(d.from)} {d.from === me ? "pay" : "pays"} {d.to === me ? "you" : firstName(d.to)}</span><Money amount={d.amount} currency={d.currency} tone={d.to === me ? "owed" : d.from === me ? "owe" : undefined} /></span><button className="btn sm" onClick={() => go({ name: "settle", groupId: id, from: d.from, to: d.to, amount: d.amount, currency: d.currency })}>Settle</button></div>)}
           {debts.length > 0 && <p className="small soft" style={{ marginTop: 12 }}>{g.simplify ? "Simplified to fewer payments. Nobody's total changes." : "Showing every original debt. Turn on simplify in Edit group for fewer payments."}</p>}
         </Section>
-        {currencies.map((c) => { const n = netsOf(list.filter((e) => e.currency === c)); return <Section key={c} title={currencies.length > 1 ? `Everyone, ${c}` : "Everyone"}>{g.members.map((m) => <button key={m} className="item" style={{ minHeight: 56, padding: "10px 0" }} onClick={() => m !== me && go({ name: "person", id: m })}><Avatar id={m} size={34} /><span className="item-title grow">{nameOf(m)}</span><span className="right"><span className="small soft">{!n[m] ? "even" : n[m] > 0 ? "gets back " : "owes "}</span>{!!n[m] && <Money amount={n[m]} currency={c} tone="auto" />}</span></button>)}</Section>; })}
+        {currencies.map((c) => { const n = netsOf(list.filter((e) => e.currency === c)); return <Section key={c} title={currencies.length > 1 ? `Everyone, ${c}` : "Everyone"}>{g.members.map((m) => <button key={m} className="item" style={{ minHeight: 56, padding: "10px 0" }} disabled={m === me} onClick={() => go({ name: "person", id: m })}><Avatar id={m} size={34} /><span className="item-title grow">{nameOf(m)}</span><span className="right"><span className="small soft">{!n[m] ? "even" : n[m] > 0 ? "gets back " : "owes "}</span>{!!n[m] && <Money amount={n[m]} currency={c} tone="auto" />}</span></button>)}</Section>; })}
       </>}
       {tab === "totals" && (currencies.some((c) => spend(c).length) ? currencies.filter((c) => spend(c).length).map((c) => {
         const s = spend(c), all = s.reduce((t, e) => t + e.amount, 0), byCat = new Map<string, number>();
         s.forEach((e) => byCat.set(e.category, (byCat.get(e.category) ?? 0) + e.amount));
+        const everyone = [...new Set([...g.members, ...s.flatMap((e) => [...Object.keys(e.payers), ...Object.keys(e.shares)].map(Number))])]; // people who have since left count too
         return <div key={c}>
-          <div className="split" style={{ marginTop: 20 }}><div><span className="small">Group spent</span><span className="big">{money(all, c)}</span></div><div><span className="small">Your share</span><span className="big">{money(s.reduce((t, e) => t + (e.shares[me] ?? 0), 0), c)}</span></div></div>
-          <Section title="Paid and share" dot="yellow">{g.members.map((m) => <div key={m} className="item" style={{ minHeight: 56 }}><span className="item-title grow">{nameOf(m)}</span><span className="right small soft num">paid {money(s.reduce((t, e) => t + (e.payers[m] ?? 0), 0), c)}<br />share {money(s.reduce((t, e) => t + (e.shares[m] ?? 0), 0), c)}</span></div>)}</Section>
+          <div className="split" style={{ marginTop: 20 }}><div><span className="small">Group spent</span><Big>{money(all, c)}</Big></div><div><span className="small">Your share</span><Big>{money(s.reduce((t, e) => t + (e.shares[me] ?? 0), 0), c)}</Big></div></div>
+          <Section title="Paid and share" dot="yellow">{everyone.map((m) => <div key={m} className="item" style={{ minHeight: 56 }}><span className="item-title grow">{nameOf(m)}</span><span className="right small soft num">paid {money(s.reduce((t, e) => t + (e.payers[m] ?? 0), 0), c)}<br />share {money(s.reduce((t, e) => t + (e.shares[m] ?? 0), 0), c)}</span></div>)}</Section>
           <Section title="By category" dot="red">{[...byCat].sort((a, b) => b[1] - a[1]).map(([k, v]) => <div key={k} style={{ padding: "12px 0", borderBottom: "1px solid var(--line)" }}><div className="row between"><span>{categoryLabel(k as never)}</span><Money amount={v} currency={c} /></div><div aria-hidden="true" style={{ height: 6, marginTop: 8, borderRadius: 3, background: "var(--blue)", width: `${Math.max(2, (v / all) * 100)}%` }} /></div>)}</Section>
         </div>;
       }) : <Empty title="Nothing spent yet" text="Totals appear after the first expense." />)}

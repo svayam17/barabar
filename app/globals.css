@@ -41,7 +41,8 @@ html, body { height: 100%; } body { overscroll-behavior: none; }
 .drift.c { left: 92%; bottom: 52px; transform: rotate(-30deg); } .drift.d { left: 6%; bottom: 30px; background: var(--red); transform: rotate(30deg) scale(.7); }
 .stage.open .drift.a { transform: rotate(20deg); } .stage.open .drift.b { transform: rotate(-18deg) scale(.8); } .stage.open .drift.c, .stage.open .drift.d { transform: translateY(80px); }
 .btn.pill { border-radius: 25px; padding: 0 24px; min-height: 46px; justify-self: start; }
-.total { font: 600 clamp(54px, 17.5vw, 84px)/1 var(--sans); letter-spacing: -0.045em; margin-top: 26px; white-space: nowrap; } .total-sub { display: block; font: 400 17px/1.3 var(--sans); letter-spacing: 0; color: var(--soft); margin-top: 10px; }
+/* --n is the number of characters, so large amounts shrink to fit */
+.total { font: 600 min(clamp(54px, 17.5vw, 84px), calc((min(100vw, 480px) - 40px) / (var(--n) * .57)))/1 var(--sans); letter-spacing: -0.045em; margin-top: 26px; white-space: nowrap; } .total-sub { display: block; font: 400 17px/1.3 var(--sans); letter-spacing: 0; color: var(--soft); margin-top: 10px; }
 .quiet { margin-top: 44px; padding-top: 18px; display: grid; gap: 4px; position: relative; } .quiet::before { content: ""; position: absolute; top: 0; width: 26px; height: 2px; background: var(--ink); } .quiet .item-title { font-size: 26px; }
 
 /* Grouped rows for editing */
@@ -83,7 +84,8 @@ html, body { height: 100%; } body { overscroll-behavior: none; }
 .wordmark { font: 400 30px/1 var(--serif); letter-spacing: -0.04em; }
 .split { display: grid; grid-template-columns: 1fr 1fr; border-radius: 16px; overflow: hidden; color: #fff; }
 .split > * { padding: 16px 18px 18px; min-width: 0; } .split > :first-child { background: var(--ink); } .split > :last-child { background: var(--blue); }
-.split .big { display: block; font-weight: 600; font-size: clamp(20px, 6vw, 27px); line-height: 1.25; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.split .big { display: block; font-weight: 600; font-size: clamp(20px, 6vw, 27px); line-height: 1.25; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.split .big[data-long="true"] { font-size: clamp(14px, 4.5vw, 20px); }
 
 /* Controls */
 .btn { min-height: 50px; padding: 0 20px; border-radius: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--ink); text-align: center; text-decoration: none; color: var(--ink); }
@@ -131,11 +133,14 @@ input[type="date"].input { appearance: none; -webkit-appearance: none; } input[t
 .record form { height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 0 var(--gut) calc(18px + env(safe-area-inset-bottom)); }
 .record :focus-visible { outline-color: #fff; }
 .qa-bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; padding-top: calc(10px + env(safe-area-inset-top)); font-weight: 500; } .qa-bar > :last-child { justify-self: end; }
-.qa-group { appearance: none; border: 0; color: #fff; background: rgba(255,255,255,.16) linear-gradient(45deg, transparent 50%, #fff 50%); background-image: linear-gradient(45deg, transparent 50%, #fff 50%), linear-gradient(135deg, #fff 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; min-height: 40px; border-radius: 20px; padding: 0 34px 0 16px; font-size: 16px; font-weight: 600; max-width: 52vw; text-overflow: ellipsis; } .qa-group option { color: #111; }
+.qa-pick { position: relative; display: inline-flex; min-width: 0; } .qa-pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; color: #111; } .qa-pick:focus-within .qa-group { outline: 3px solid #fff; outline-offset: 2px; }
+.qa-group { display: block; line-height: 40px; overflow: hidden; white-space: nowrap; appearance: none; border: 0; color: #fff; background: rgba(255,255,255,.16) linear-gradient(45deg, transparent 50%, #fff 50%); background-image: linear-gradient(45deg, transparent 50%, #fff 50%), linear-gradient(135deg, #fff 50%, transparent 50%); background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%; background-size: 5px 5px; background-repeat: no-repeat; min-height: 40px; border-radius: 20px; padding: 0 34px 0 16px; font-size: 16px; font-weight: 600; max-width: 52vw; text-overflow: ellipsis; } .qa-group option { color: #111; }
 .say { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; cursor: text; position: relative; text-align: center; }
 .say-line { position: relative; width: 100%; display: flex; justify-content: center; line-height: 1.2; font-weight: 600; letter-spacing: -0.045em; transition: font-size .16s ease-out; min-height: 1.2em; }
 .say-line input { position: absolute; inset: 0; width: 100%; border: 0; padding: 0; margin: 0; outline: 0; background: none; text-align: center; font: inherit; letter-spacing: inherit; font-kerning: none; font-variant-ligatures: none; color: transparent; caret-color: #fff; -webkit-text-fill-color: transparent; } .say-line input::selection { background: rgba(255,255,255,.3); }
-.say-zero { color: rgba(255,255,255,.42); transform: translateX(.36em); }
+.say-zero { color: rgba(255,255,255,.42); letter-spacing: 0; }
+/* While it's empty the 0 stays dead centre, and the cursor waits at its left edge. */
+.say-line input:placeholder-shown { padding-right: .7em; }
 .say-hint { min-height: 46px; color: rgba(255,255,255,.82); animation: arrive .22s ease-out; }
 .say-ruler { position: absolute; visibility: hidden; white-space: pre; font-size: 100px; font-weight: 600; letter-spacing: -0.045em; font-kerning: none; font-variant-ligatures: none; pointer-events: none; left: 0; max-width: none; }
 .say { overflow: hidden; }
@@ -147,3 +152,6 @@ input[type="date"].input { appearance: none; -webkit-appearance: none; } input[t
 .record.tight form { gap: 8px; padding-bottom: 8px; } .record.tight .say { gap: 2px; } .record.tight .say-hint { min-height: 24px; font-size: 14px; line-height: 1.2; } .record.tight .qa-chips { gap: 6px; } .record.tight .qa-chips .chip { min-height: 36px; border-radius: 11px; }
 .record.tight .split > button { min-height: 52px; padding: 5px 18px; } .record.tight .split > button b { font-size: 17px; } .record.tight .go { min-height: 50px; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+@media (max-width: 350px) { .input { padding-left: 10px; padding-right: 10px; } select.input { padding-right: 28px; } }
+.say-line.long { overflow: hidden; justify-content: flex-end; } .say-line.long input { text-align: right; }
+h1:focus { outline: 0; }

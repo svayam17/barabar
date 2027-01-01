@@ -56,3 +56,6 @@
   .m-arrive, .m-shade, .m-panel, .m-menu, .m-spin { animation: none !important; }
   .m-back, .m-menu.m-shut, .m-ring circle, .m-ring path { transition: none !important; }
 }
+
+/* Done sticks to the bottom of a long list, but not while typing: there it would cover the results. */
+.m-done { position: sticky; } .m-typing .m-done { position: static; }

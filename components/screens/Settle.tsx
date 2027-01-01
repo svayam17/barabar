@@ -3,8 +3,8 @@ import { useMemo, useState } from "react";
 import { allDebts, type ContextDebt } from "@/lib/split";
 import { CURRENCIES, money, parseMoney, plain } from "@/lib/format";
 import type { Currency } from "@/lib/types";
-import { useApp } from "../store";
-import { Avatar, Empty, Header, Money, Section } from "../ui";
+import { useApp, useSendKey } from "../store";
+import { Avatar, Empty, Header, Money, Section, Sheet } from "../ui";
 
 interface Props { groupId?: string; person?: number; from?: number; to?: number; amount?: number; currency?: Currency }
 export default function Settle(p: Props) {
@@ -26,16 +26,19 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
   const ids = group ? group.members : state.people.map((p) => p.id);
   const [from, setFrom] = useState(f0 ?? me), [to, setTo] = useState(t0 ?? person ?? ids.find((i) => i !== me)!);
   const [amt, setAmt] = useState(amount ? plain(amount) : ""), [currency, setCurrency] = useState<Currency>(c0 ?? group?.currency ?? "INR");
-  const [date, setDate] = useState(state.today), [notes, setNotes] = useState(""), [busy, setBusy] = useState(false);
+  const [date, setDate] = useState(state.today), [notes, setNotes] = useState(""), [busy, setBusy] = useState(false), [twice, setTwice] = useState("");
+  const send = useSendKey();
   const value = parseMoney(amt) ?? 0, upi = who(to).upi;
   const upiLink = from === me && currency === "INR" && upi && value > 0 ? `upi://pay?${new URLSearchParams({ pa: upi, pn: who(to).name, am: (value / 100).toFixed(2), cu: "INR", tn: "Splitright" }).toString().replace(/\+/g, "%20").replace("%40", "@")}` : null;
-  async function save() {
+  async function save(sure = false) {
+    if (busy) return;
     if (!value) return toast("Enter an amount above zero.");
     if (from === to) return toast("Choose two different people.");
     setBusy(true);
-    const r = await run({ type: "settle", payments: [{ from, to, amount: value, currency, groupId: groupId ?? null }], date, notes: notes.trim() });
+    const pay = { payments: [{ from, to, amount: value, currency, groupId: groupId ?? null }], date, notes: notes.trim() };
+    const r = await run({ type: "settle", ...pay, key: send.keyFor(pay), sure }, 0, setTwice);
     setBusy(false);
-    if (r) { toast("Payment recorded"); go(groupId ? { name: "group", id: groupId } : { name: "home" }, { replace: true }); }
+    if (r) { send.done(); setTwice(""); toast("Payment recorded"); go(groupId ? { name: "group", id: groupId } : { name: "home" }, { replace: true }); }
   }
   const picker = (label: string, v: number, set: (n: number) => void) => <label className="field"><span>{label}</span><select className="input" value={v} onChange={(e) => set(+e.target.value)}>{ids.map((i) => <option key={i} value={i}>{nameOf(i)}</option>)}</select></label>;
   return <div className="page">
@@ -48,8 +51,9 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
       <div className="stack">
         {upiLink && <><a className="btn dark wide" href={upiLink}>Pay {firstName(to)} by UPI</a><p className="small soft">Opens your UPI app. Come back and record it once the money has gone.</p></>}
         {from === me && currency === "INR" && !upi && <p className="small soft">{firstName(to)} hasn't added a UPI ID, so pay them your usual way.</p>}
-        <button className="btn primary wide" disabled={busy} onClick={save}>Record payment</button>
+        <button className="btn primary wide" disabled={busy} onClick={() => save()}>Record payment</button>
       </div>
     </div>
+    {twice && <Sheet title="Already recorded" onClose={() => setTwice("")}><p className="soft" style={{ marginBottom: 18 }}>{twice}</p><div className="stack"><button className="btn dark wide" onClick={() => setTwice("")}>Don't record it</button><button className="btn wide" disabled={busy} onClick={() => save(true)}>Record it again</button></div></Sheet>}
   </div>;
 }

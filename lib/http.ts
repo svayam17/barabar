@@ -2,7 +2,8 @@ import { SITES } from "./base.ts";
 
 export class HttpError extends Error {
   status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  confirm: boolean; // true: the person may say "do it anyway"
+  constructor(status: number, message: string, confirm = false) { super(message); this.status = status; this.confirm = confirm; }
 }
 
 export function json(body: unknown, status = 200, cookies: string[] = []): Response {
@@ -17,7 +18,7 @@ export function route<A extends unknown[]>(fn: (req: Request, ...rest: A) => Pro
     try {
       return await fn(req, ...rest);
     } catch (e) {
-      if (e instanceof HttpError) return json({ error: e.message }, e.status);
+      if (e instanceof HttpError) return json(e.confirm ? { error: e.message, confirm: true } : { error: e.message }, e.status);
       console.error(e);
       const code = String((e as { code?: string }).code ?? "");
       const offline = /^(ECONN|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|08|28|3D|53|57)/.test(code) || /timeout|terminated/i.test((e as Error).message ?? "");

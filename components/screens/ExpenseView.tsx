@@ -14,6 +14,7 @@ export default function ExpenseView({ id }: { id: string }) {
   if (!e) return <div className="page"><Header title="Expense" italic="not found." back /><p className="soft">It may have been removed, or you may not be part of it.</p></div>;
   const g = state.groups.find((x) => x.id === e.groupId), pay = e.kind === "settlement";
   const payers = Object.entries(e.payers).map(([p, v]) => [+p, v]), shares = Object.entries(e.shares).map(([p, v]) => [+p, v]);
+  const newer = e.series && e.repeat === "none" ? state.expenses.find((x) => x.series === e.series && x.id !== e.id && x.repeat !== "none" && !x.deleted) : undefined;
   async function comment(ev: FormEvent) { ev.preventDefault(); if (!text.trim()) return; setBusy(true); if (await run({ type: "comment", expenseId: id, text: text.trim() })) setText(""); setBusy(false); }
   async function remove() { setBusy(true); const r = await run({ type: "deleteExpense", id }); setBusy(false); setAsk(false); if (r) { toast("Deleted. You can restore it from Activity."); back(); } }
   return (
@@ -24,6 +25,7 @@ export default function ExpenseView({ id }: { id: string }) {
       <p className="soft" style={{ marginTop: 6 }}>{longDate(e.date)}{pay ? "" : `, ${categoryLabel(e.category).toLowerCase()}`}</p>
       {g && <button className="link" onClick={() => go({ name: "group", id: g.id })}>{g.name}</button>}
       {e.repeat !== "none" && <p className="soft">{REPEAT[e.repeat]}</p>}
+      {newer && <button className="link" onClick={() => go({ name: "expense", id: newer.id })}>{REPEAT[newer.repeat]}, see the newest</button>}
       {e.notes && <p className="note" style={{ marginTop: 14, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.notes}</p>}
       {e.hasReceipt && <button onClick={() => setZoom(true)} style={{ marginTop: 16 }} aria-label="Open receipt"><img src={`${BASE}/api/receipt/${id}?v=${e.version}`} alt="Receipt" style={{ height: 120, borderRadius: 12, display: "block" }} /></button>}
       {!pay && <>
@@ -36,7 +38,7 @@ export default function ExpenseView({ id }: { id: string }) {
       </Section>
       <p className="small soft" style={{ marginTop: 24 }}>Added by {nameOf(e.createdBy) === "You" ? "you" : nameOf(e.createdBy)}</p>
       {!e.deleted && <button className="btn danger wide" style={{ marginTop: 14 }} onClick={() => setAsk(true)}>{pay ? "Delete payment" : "Delete expense"}</button>}
-      {ask && <Sheet title="Delete this?" onClose={() => setAsk(false)}><p className="soft" style={{ marginBottom: 18 }}>Everyone's balances change straight away. You can restore it later from Activity.</p><button className="btn danger wide" disabled={busy} onClick={remove}>{pay ? "Delete payment" : "Delete expense"}</button></Sheet>}
+      {ask && <Sheet title="Delete this?" onClose={() => setAsk(false)}><p className="soft" style={{ marginBottom: 18 }}>Everyone's balances change straight away{e.repeat !== "none" ? ", and it stops repeating" : ""}. You can restore it later from Activity.</p><button className="btn danger wide" disabled={busy} onClick={remove}>{pay ? "Delete payment" : "Delete expense"}</button></Sheet>}
       {zoom && <Sheet title="Receipt" onClose={() => setZoom(false)}><img src={`${BASE}/api/receipt/${id}?v=${e.version}`} alt="Receipt" style={{ width: "100%", borderRadius: 12 }} /></Sheet>}
     </div>
   );

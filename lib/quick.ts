@@ -8,15 +8,23 @@ export interface Quick {
   category: Category | null;
   payer: PersonId | null;
   people: PersonId[] | null;
+  repay: { from: PersonId; to: PersonId } | null; // "500 to dev": money handed over, not something to split
+  several: boolean; // "paid by dev and purva": one line can't say who paid how much
 }
 
 // ---- amounts ----
-const MARK = String.raw`(?:₹|\$|€|£|(?:rs|inr)\.?(?![a-z]))`;
-const TERM = String.raw`(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:k(?![a-z0-9])|\s?(?:lakhs?|lacs?)(?![a-z0-9]))?`;
+const CODE = "usd|dollars?|eur|euros?|gbp|aed|dirhams?|sgd|thb|baht|inr|rs|rupees?";
+const MARK = String.raw`(?:₹|\$|€|£|(?:${CODE})\.?(?![a-z]))`;
+const TERM = String.raw`(?:\d[\d,]*(?:\.\d*)?|\.\d+)(?:\s?k(?![a-z0-9])|\s?(?:lakhs?|lacs?)(?![a-z0-9]))?`;
 // Has to stand alone: numbers glued into words (A2, 4x4, 7up) aren't amounts. No lookbehind, which iPhones before iOS 16.4 lack.
 const AMOUNT = new RegExp(
-  String.raw`(^|\s)(${MARK}\s*)?(${TERM}(?:\s*\+\s*${TERM})*)\s*\+?(\s*(?:₹|/-|(?:rs|inr|rupees?)(?![a-z0-9])\.?))?(?=$|\s|[,;!?](?!\d))`, "gi");
+  String.raw`(^|\s)(${MARK}\s*)?(${TERM}(?:\s*\+\s*${TERM})*)\s*\+?(\s*(?:₹|\$|€|£|/-|(?:${CODE})(?![a-z0-9])\.?))?(?=$|\s|[,;!?](?!\d))`, "gi");
 const MAX = 99_999_999_999; // nine digits and two decimals
+
+function currencyOf(mark: string): Currency | null {
+  const m = mark.toLowerCase();
+  return !m.trim() ? null : /\$|usd|dollar/.test(m) ? "USD" : /€|eur/.test(m) ? "EUR" : /£|gbp/.test(m) ? "GBP" : /aed|dirham/.test(m) ? "AED" : /sgd/.test(m) ? "SGD" : /thb|baht/.test(m) ? "THB" : "INR";
+}
 
 /** One number such as "1,200.5", "1.5k" or "2 lakh" in minor units. Null if it's too long or too precise. */
 function minor(term: string): number | null {
@@ -28,7 +36,9 @@ function minor(term: string): number | null {
   return Number((whole || "0") + part.padEnd(places, "0"));
 }
 
-interface Found { start: number; end: number; value: number | null; currency: Currency | null; marked: boolean; small: boolean }
+interface Found { start: number; end: number; value: number | null; currency: Currency | null; marked: boolean; raw: string }
+const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const AFTER_IS_MONTH = new RegExp(`^\\s*${MONTH}(?![a-z])`, "i"), BEFORE_IS_MONTH = new RegExp(`(?:^|\\s)${MONTH}\\s*$`, "i");
 
 function pickAmount(line: string): Found | null {
   const all: Found[] = [];
@@ -37,17 +47,49 @@ function pickAmount(line: string): Found | null {
     const sum = parts.reduce<number | null>((s, v) => (s === null || v === null ? null : s + v), 0);
     all.push({
       start: m.index + m[1].length, end: m.index + m[0].length, value: sum === null || sum > MAX ? null : sum,
-      currency: /\$/.test(m[2] ?? "") ? "USD" : /€/.test(m[2] ?? "") ? "EUR" : /£/.test(m[2] ?? "") ? "GBP" : m[2] || m[4] ? "INR" : null,
-      marked: !!(m[2] || m[4]), small: /^\d{1,2}$/.test(m[3]) && Number(m[3]) <= 24,
+      currency: currencyOf(`${m[2] ?? ""} ${m[4] ?? ""}`), marked: !!(m[2] || m[4]), raw: m[3].trim(),
     });
+  }
+  // "3 x 900" and "4 tickets 500 each" are sums of their own.
+  const per = /^\s*(?:each|per\s+(?:head|person|piece|night|day)|apiece)(?![a-z])/i;
+  const label = (a: Found) => AFTER_IS_MONTH.test(line.slice(a.end)) || BEFORE_IS_MONTH.test(line.slice(0, a.start)) || (/(?:^|\s)(?:at|room|day|no|on)\.?\s*$/i.test(line.slice(0, a.start)) && !/^\s*(?:nights?|days?|people|log|persons?|plates?|bikes?|tickets?|rooms?)(?![a-z])/i.test(line.slice(a.end)));
+  for (let i = 0; i + 1 < all.length; i++) {
+    const times = /^\s*(?:[a-z]+\s+)?[x×*]\s*$/i.test(line.slice(all[i].end, all[i + 1].start)), swap = times && /^(\d[\d,]*|[\d.]+\s?k)$/i.test(all[i].raw.split("+").pop()!.trim()) && !/^\d{1,3}$/.test(all[i].raw.split("+").pop()!.trim()), n = all[swap ? i + 1 : i], p = all[swap ? i : i + 1], each = per.exec(line.slice(p.end));
+    if (!(times || each) || n.marked || !/^\d{1,3}$/.test(n.raw) || p.value === null) continue;
+    if (!times && label(n)) { if (each) return { ...p, end: p.end + each[0].length }; continue; } // "room 203 1500 each"
+    // "3 x 900 + 200": only the term beside the x is multiplied.
+    const terms = p.raw.split("+").map((t) => minor(t) ?? 0), beside = terms[swap ? terms.length - 1 : 0];
+    const value = times ? p.value - beside + Number(n.raw) * beside : Number(n.raw) * p.value;
+    if (times && all.some((b) => b !== n && b !== p && /^[\d,.]{1,7}$/.test(b.raw) && (b.value ?? 0) > value)) continue; // "4 x 4 jeep 5000"
+    return { ...p, start: times ? all[i].start : p.start, end: (times ? all[i + 1].end : p.end) + (each ? each[0].length : 0), value: value > MAX ? null : value };
+  }
+  // "1500 per person 4 people", "20 each 5 people"
+  for (let i = 0; i + 1 < all.length; i++) {
+    const [p, n] = [all[i], all[i + 1]], between = line.slice(p.end, n.start), each = per.exec(between);
+    if (!each || between.slice(each[0].length).trim() || !/^\d{1,3}$/.test(n.raw) || p.value === null || !/^\s*(?:people|persons?|log|heads?|pax|of us|friends|seats|tickets?|plates?|nights?|days?|rooms?)(?![a-z])/i.test(line.slice(n.end))) continue;
+    const value = Number(n.raw) * p.value;
+    return { ...p, end: p.end + each[0].length, value: value > MAX ? null : value };
   }
   const marked = all.find((a) => a.marked);
   if (marked) return marked;
-  const first = all.find((a) => !line.slice(0, a.start).trim());
-  const last = all.find((a) => !line.slice(a.end).replace(/[\s,;!?\0]/g, ""));
-  // "3 pizzas 900": the small number in front is a count.
-  if (first && last && first !== last && first.small && (last.value ?? 0) > (first.value ?? 0)) return last;
-  return first ?? last ?? (all.length === 1 ? all[0] : null);
+  // With several numbers about, rule out the ones that are clearly something else.
+  let keep = all;
+  const drop = (f: (a: Found) => boolean) => { const left = keep.filter((a) => !f(a)); if (left.length) keep = left; };
+  drop((a) => /^\d{1,2}$/.test(a.raw) && (AFTER_IS_MONTH.test(line.slice(a.end)) || BEFORE_IS_MONTH.test(line.slice(0, a.start)))); // 31 dec
+  drop((a) => /^\d{7,}$/.test(a.raw) || (/^\d{5}$/.test(a.raw) && all.some((b) => b !== a && /^\d{5}$/.test(b.raw) && (/^\s*$/.test(line.slice(a.end, b.start)) || /^\s*$/.test(line.slice(b.end, a.start))) && Math.abs(a.start - b.start) < 8))); // phone, PNR
+  drop((a) => /(?:^|\s)(?:room|seat|table|terminal|gate|hp|no)\.?\s*$/i.test(line.slice(0, a.start))); // "hotel 1500 room 203"
+  if (keep.some((a) => (a.value ?? 0) > 3100 && !/^20[2-3]\d$/.test(a.raw))) drop((a) => /^20[2-3]\d$/.test(a.raw)); // a year
+  if (keep.some((a) => (a.value ?? 0) > 3100)) drop((a) => a.value !== null && a.value <= 3100 && !/[k+]|la/i.test(a.raw)); // "2 rooms 4500": a count, a time or a day
+  if (keep.length === 1) return keep[0];
+  const first = keep.find((a) => !line.slice(0, a.start).trim());
+  const last = keep.find((a) => !line.slice(a.end).replace(/[\s,;!?\0]/g, ""));
+  if (first && last && (first.value ?? 0) <= 3100 && (last.value ?? 0) > (first.value ?? 0)) return last; // "2 chai 30"
+  // "dal 340 naan 120", "gloves 250 + cap 150": a name before every price, so it's a list to add up.
+  if (!first && last && keep.every((a, i) => a.value !== null && a.value > 3100 && /[\p{L}]{2}/u.test(line.slice(i ? keep[i - 1].end : 0, a.start)) && !/(?:^|\s)(?:to|or|of|from|till|until)\s*$/i.test(line.slice(0, a.start)))) {
+    const value = keep.reduce((t, a) => t + a.value!, 0);
+    return { ...last, value: value > MAX ? null : value };
+  }
+  return first ?? last ?? null;
 }
 
 // ---- people ----
@@ -110,11 +152,16 @@ function takePayer(line: string, names: Finder): { line: string; payer: PersonId
   return null;
 }
 
-/** "with dev, purva and netal" includes me; "for dev and purva" doesn't. Every word must be a name. */
-function takePeople(line: string, me: PersonId, names: Finder): { line: string; people: PersonId[] } | null {
+// A name list may be followed by one of these: "with dev to airport".
+const ONWARD = new Set(["at", "to", "from", "on", "in", "near", "yesterday", "today", "tonight", "tomorrow", "@"]);
+const PRESENT = /(?:^|\s)(?:gifts?|presents?|birthday|bday|cake|farewell|surprise|party|flowers)(?![a-z])/i; // "gift for dev" isn't Dev's bill
+
+/** "with dev, purva and netal" includes me; "for dev and purva" doesn't; "without dev" is everyone else. Every word must be a name. */
+function takePeople(line: string, me: PersonId, names: Finder, pool: PersonId[]): { line: string; people: PersonId[] } | null {
   const t = tokens(line);
   for (let i = 0; i < t.length; i++) {
-    if (t[i].word !== "with" && t[i].word !== "for") continue;
+    const without = t[i].word === "without" || t[i].word === "except";
+    if (t[i].word !== "with" && t[i].word !== "for" && !without) continue;
     const ids = new Set<PersonId>();
     let j = i + 1;
     while (j < t.length && t[j].word !== CUT) {
@@ -124,10 +171,30 @@ function takePeople(line: string, me: PersonId, names: Finder): { line: string; 
       ids.add(hit.id);
       j += hit.size;
     }
-    if (!ids.size || (j < t.length && t[j].word !== CUT)) continue;
+    if (t[i].word === "for" && !ids.has(me) && PRESENT.test(line)) continue;
+    if (!ids.size || (j < t.length && t[j].word !== CUT && !ONWARD.has(t[j].word))) continue;
     if (t[i].word === "with") ids.add(me);
-    return { line: cut(line, t[i].start, t[j - 1].end), people: [...ids].sort((a, b) => a - b) };
+    const list = without ? pool.filter((p) => !ids.has(p)) : [...ids];
+    if (!list.length) continue;
+    return { line: cut(line, t[i].start, t[j - 1].end), people: list.sort((a, b) => a - b) };
   }
+  return null;
+}
+
+/** "500 to dev", "i paid dev 500", "dev gave me 500": somebody paying somebody back. Nothing else may be in the line. */
+function findRepay(line: string, me: PersonId, names: Finder): { from: PersonId; to: PersonId } | null {
+  const amount = pickAmount(line);
+  if (!amount) return null;
+  const t = tokens(`${line.slice(0, amount.start)} ${line.slice(amount.end)}`), gave = new Set(["paid", "gave", "sent", "returned", "repaid", "transferred"]);
+  while (t.length && ["back", "cash", "upi", "gpay", "by"].includes(t[t.length - 1].word)) t.pop();
+  const whole = (i: number) => { const hit = names.at(t, i, []); return hit && i + hit.size === t.length && hit.id !== me ? hit.id : null; };
+  let i = t[0]?.word === "i" ? 1 : 0;
+  const verb = gave.has(t[i]?.word ?? "");
+  if (verb) i++;
+  const to = t[i]?.word === "to" ? whole(i + 1) : verb ? whole(i) : null;
+  if (to) return { from: me, to };
+  const giver = names.at(t, 0, []);
+  if (giver && giver.id !== me && gave.has(t[giver.size]?.word ?? "") && t[giver.size + 1]?.word === "me" && t.length === giver.size + 2) return { from: giver.id, to: me };
   return null;
 }
 
@@ -189,13 +256,14 @@ export function guessCategory(text: string): Category | null {
 // ---- the whole line ----
 export function parseQuick(line: string, opts: { me: PersonId; pool: { id: PersonId; name: string }[] }): Quick {
   const names = nameFinder(opts.me, opts.pool);
-  let rest = line.replace(/\0/g, " ").replace(/\s+/g, " ").trim();
-  const opening = rest.toLowerCase();
+  let rest = line.replace(/(^|\s)(\d[\d,]*(?:\.\d+)?)[x×*](\d[\d,]*(?:\.\d+)?)(?=$|\s)/gi, (m, s, a, b) => (a.length + b.length > 2 ? `${s}${a} x ${b}` : m)) // 800x2, but not 4x4
+    .replace(/\0/g, " ").replace(/\s+/g, " ").trim();
+  const opening = rest.toLowerCase(), repay = findRepay(rest, opts.me, names);
   let payer: PersonId | null = null, people: PersonId[] | null = null;
   const phrases = () => {
     const p = payer === null ? takePayer(rest, names) : null;
     if (p) { payer = p.payer; rest = p.line; }
-    const w = people === null ? takePeople(rest, opts.me, names) : null;
+    const w = people === null ? takePeople(rest, opts.me, names, opts.pool.map((p) => p.id)) : null;
     if (w) { people = w.people; rest = w.line; }
   };
   phrases(); // first, so "3 pizzas 900 with dev" still ends in its price
@@ -204,10 +272,11 @@ export function parseQuick(line: string, opts: { me: PersonId; pool: { id: Perso
     rest = `${rest.slice(0, found.start)} ${rest.slice(found.end)}`;
     phrases(); // again, for "dinner with dev 1200"
   }
+  const by = tokens(rest), at = by.findIndex((t, i) => t.word === "paid" && by[i + 1]?.word === "by" && !!names.at(by, i + 2, ["me"]));
   let text = rest.replace(/\0/g, " ").replace(/\s+/g, " ").replace(/^[\s,;:&+–-]+|[\s,;:&+–-]+$/g, "").replace(/\s+([,;])/g, "$1");
   // "900 for cab" and "i paid 900 on cab" are about the cab.
   const lead = /^(for|on)\s+(?=\S)/i.exec(text);
   if (lead && !opening.startsWith(lead[0].toLowerCase())) text = text.slice(lead[0].length);
   text = text.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
-  return { amount: found?.value || null, currency: found?.currency ?? null, text, category: guessCategory(text), payer, people };
+  return { amount: found?.value || null, currency: found?.currency ?? null, text, category: guessCategory(text), payer, people, repay, several: payer === null && at >= 0 };
 }

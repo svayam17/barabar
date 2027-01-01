@@ -2,18 +2,16 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { money } from "@/lib/format";
 import type { ExpenseInput } from "@/lib/types";
-import { useApp, type View } from "./store";
+import { useApp, useSendKey, type View } from "./store";
 import { Icon, holdKeyboard } from "./ui";
 import { Ring } from "./motion";
 import Record from "./Record";
 
-// crypto.randomUUID needs https, which a phone testing over Wi-Fi may not have
-const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; return [...b].map((x) => x.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-"); };
 const PULL = 72; // how far to pull before letting go opens the add screen
 
 /** Paper on sky. Every screen is on the paper; pull it up and the add screen is underneath. */
 export default function Stage({ base, dock, children }: { base: View; dock: boolean; children: ReactNode }) {
-  const { view, go, back, run, toast } = useApp();
+  const { view, cameBack, go, back, run, toast } = useApp();
   const open = view.name === "expenseForm" && !view.id;
   // While a save is on its way its draft must survive, even if you move to another screen.
   const [held, setHeld] = useState<{ groupId?: string; withPerson?: number } | null>(null);
@@ -22,7 +20,14 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
   const [note, setNote] = useState<{ done: boolean; text: string } | null>(null);
   const paper = useRef<HTMLDivElement>(null), dockRef = useRef<HTMLButtonElement>(null), timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const where = JSON.stringify(base);
-  useLayoutEffect(() => { paper.current?.scrollTo(0, 0); }, [where]);
+  // Going back returns to where you had scrolled; going forward starts at the top. Either way the heading takes the focus.
+  const spots = useRef(new Map<string, number>()), first = useRef(true);
+  useLayoutEffect(() => {
+    paper.current?.scrollTo(0, cameBack ? spots.current.get(where) ?? 0 : 0);
+    if (first.current) { first.current = false; return; }
+    const h = paper.current?.querySelector("h1");
+    if (h && !open) { h.tabIndex = -1; h.focus({ preventScroll: true }); }
+  }, [where]); // eslint-disable-line
 
   const saving = useRef(false); // a ref, so a second tap in the same instant is caught too
   const lift = () => { if (saving.current) return toast("Still saving the last one."); holdKeyboard(); go({ name: "expenseForm", ...add }); };
@@ -47,7 +52,8 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
       if (moved) {
         e.preventDefault(); // no tap as well
         void p.offsetHeight; p.style.transition = ""; p.style.transform = ""; p.style.filter = "";
-        if (e.type === "touchend" && (dy > PULL || (dy > 24 && dy / (e.timeStamp - t0) > 0.5))) latest.current();
+        const slip = dy < 24; // a tap that wobbled
+        if (e.type === "touchend" && (slip || dy > PULL || (dy > 24 && dy / (e.timeStamp - t0) > 0.5))) latest.current();
       }
       setReady(false);
     };
@@ -55,7 +61,7 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
     return () => { el.removeEventListener("touchstart", start); el.removeEventListener("touchmove", move); el.removeEventListener("touchend", end); el.removeEventListener("touchcancel", end); };
   }, [dock]);
 
-  const sent = useRef({ what: "", key: "" }); // an unchanged retry carries the same key, so the server can tell
+  const send = useSendKey();
   async function save(expense: ExpenseInput) {
     if (saving.current) return;
     saving.current = true;
@@ -64,14 +70,12 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
     setNote({ done: false, text: `${money(expense.amount, expense.currency)} for ${expense.description}` });
     const settled = new Promise((ok) => setTimeout(ok, 520)); // let the paper land before anything else moves
     back();
-    const what = JSON.stringify(expense);
-    if (sent.current.what !== what) sent.current = { what, key: uuid() };
-    const ok = await run({ type: "saveExpense", expense: { ...expense, key: sent.current.key } }, 520);
+    const ok = await run({ type: "saveExpense", expense: { ...expense, key: send.keyFor(expense) } }, 520);
     await settled;
     saving.current = false;
     if (ok) {
       setHeld(null);
-      sent.current = { what: "", key: "" }; setNonce((n) => n + 1);
+      send.done(); setNonce((n) => n + 1);
       setNote({ done: true, text: `Added ${money(expense.amount, expense.currency)} for ${expense.description}` });
       timer.current = setTimeout(() => setNote(null), 2600);
     } else { setNote(null); go({ name: "expenseForm", ...add }); } // the draft is still there, and held until the add screen is open again
@@ -82,6 +86,7 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
     const closed = was.current && !open;
     was.current = open;
     if (open) { setHeld(null); if (note?.done) setNote(null); }
+    if (closed) dockRef.current?.focus({ preventScroll: true });
     if (!closed || saving.current) return;
     const t = setTimeout(() => setNonce((n) => n + 1), 380);
     return () => clearTimeout(t);
@@ -96,7 +101,7 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
           : <span className="dock-in" key="idle"><span className={`dock-arrow${ready ? " ready" : ""}`}><Icon name="up" size={22} /></span><span>{ready ? "Let go to add" : "Swipe up to add"}</span></span>}
       </button>
       <span className="unseen" role="status">{note?.done ? note.text : ""}</span>
-      <div className="paper" ref={paper} inert={open}><main className="screen" key={where}>{children}</main></div>
+      <div className="paper" ref={paper} inert={open} onScroll={(e) => spots.current.set(where, e.currentTarget.scrollTop)}><main className="screen" key={where}>{children}</main></div>
     </div>
   );
 }

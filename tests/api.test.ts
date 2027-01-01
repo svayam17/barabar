@@ -229,3 +229,62 @@ test("the same save sent twice counts once", async () => {
   assert.equal((await x.state()).expenses.length, 1);
   assert.notEqual((await y.do(save)).status, 200); // someone else's key tells them nothing
 });
+
+test("people who left a group can't be given new debts", async () => {
+  const [p, q, r] = [await new Browser().signIn(11), await new Browser().signIn(12), await new Browser().signIn(13)], members = [11, 12, 13];
+  const g = ok(await p.do({ type: "saveGroup", group: { name: "Left", color: "red", members, simplify: false, currency: "INR" } }));
+  const e = { groupId: g, amount: 90000, payers: { 11: 90000 }, split: { mode: "equal" as const, people: members } };
+  const id = ok(await p.do(expense(e)));
+  ok(await p.do({ type: "settle", date: "2026-12-30", notes: "", payments: [{ from: 13, to: 11, amount: 30000, currency: "INR", groupId: g }] }));
+  ok(await p.do({ type: "saveGroup", group: { id: g, name: "Left", color: "red", members: [11, 12], simplify: false, currency: "INR" } }));
+  const v = (await p.state()).expenses.find((x) => x.id === id)!.version;
+  assert.equal((await p.do(expense({ ...e, id, version: v, currency: "USD" }))).status, 409);
+  assert.equal((await p.do(expense({ ...e, id, version: v, payers: { 12: 90000 } }))).status, 409);
+  assert.equal((await p.do(expense({ ...e, id, version: v, description: "New name" }))).status, 200);
+  void q; void r;
+});
+test("simplify can't be switched off while it's what keeps someone who left settled", async () => {
+  const p = await new Browser().signIn(14), grp = (members: number[], simplify: boolean, id?: string) => p.do({ type: "saveGroup", group: { id, name: "Chain", color: "red", members, simplify, currency: "INR" } });
+  const g = ok(await grp([14, 15, 16], true));
+  ok(await p.do(expense({ groupId: g, amount: 1000, payers: { 14: 1000 }, split: { mode: "equal", people: [16] } }))); ok(await p.do(expense({ groupId: g, amount: 1000, payers: { 16: 1000 }, split: { mode: "equal", people: [15] } })));
+  ok(await grp([14, 15], true, g)); assert.equal((await grp([14, 15], false, g)).status, 409);
+});
+test("a payment both people record counts once unless they insist; a resend counts once", async () => {
+  const p = await new Browser().signIn(17), q = await new Browser().signIn(18), pay = { type: "settle" as const, date: "2026-12-31", notes: "", payments: [{ from: 17, to: 18, amount: 1000, currency: "INR" as const, groupId: null }] };
+  const key = "aaaaaaaa-2222-4333-8444-555555555555", count = async () => (await p.state()).expenses.length;
+  assert.equal(ok(await p.do({ ...pay, key })), key); assert.equal(ok(await p.do({ ...pay, key })), key); assert.equal(await count(), 1);
+  const again = await q.do(pay); assert.equal(again.status, 409); assert.equal((again.body as { confirm?: boolean }).confirm, true); assert.equal(await count(), 1);
+  const both = await Promise.all([q.do({ ...pay, payments: [{ ...pay.payments[0], amount: 700 }] }), p.do({ ...pay, payments: [{ ...pay.payments[0], amount: 700 }] })]);
+  assert.deepEqual(both.map((x) => x.status).sort(), [200, 409]);
+  ok(await q.do({ ...pay, sure: true })); assert.equal(await count(), 3);
+});
+test("an old group form can't undo someone else's change, and nobody makes debts for two others", async () => {
+  const p = await new Browser().signIn(19), q = await new Browser().signIn(24), grp = (members: number[], name: string, id?: string, seen?: number[]) => ({ type: "saveGroup" as const, group: { id, name, color: "red" as const, members, simplify: true, currency: "INR" as const, seen } });
+  const g = ok(await p.do(grp([19, 24], "Flat"))); ok(await q.do(grp([19, 24, 21], "Flat", g, [19, 24])));
+  assert.equal((await p.do(grp([19, 24], "New name", g, [19, 24]))).status, 409); ok(await p.do(grp([19, 24, 21], "New name", g, [21, 24, 19])));
+  assert.equal((await p.do(expense({ amount: 500, payers: { 24: 500 }, split: { mode: "equal", people: [21] } }))).status, 403);
+});
+
+test("a repeating expense stays one series", async () => {
+  const p = await new Browser().signIn(5), back = new Date(Date.now() - 70 * 86400000).toISOString().slice(0, 10);
+  const e = { amount: 1000, payers: { 5: 1000 }, split: { mode: "equal" as const, people: [5, 6] }, date: back, description: "Rent" };
+  const id = ok(await p.do(expense({ ...e, repeat: "monthly" })));
+  const list = (await p.state()).expenses.filter((x) => x.description === "Rent"), first = list.find((x) => x.id === id)!;
+  assert.ok(list.length >= 3); assert.equal(list.filter((x) => x.repeat !== "none").length, 1); assert.ok(first.series && list.every((x) => x.series === first.series));
+  assert.equal((await p.do(expense({ ...e, id, version: first.version, repeat: "monthly" }))).status, 409);
+  const rents = async () => (await p.state()).expenses.filter((x) => x.description.startsWith("Rent")), live = async () => (await rents()).filter((x) => x.repeat !== "none" && !x.deleted);
+  const newest = list.find((x) => x.repeat !== "none")!;
+  // Copies from before there was a series are tied together by the update.
+  await pool().query("update expenses set series = null"); await pool().query("update app_settings set value = '2-24' where key = 'schema'");
+  (globalThis as { __ready?: unknown }).__ready = undefined; const tied = await rents(); assert.ok(tied[0].series && tied.every((x) => x.series === tied[0].series));
+  // Stopped at the newest, then started again on an old one: refused, or the months between would be added twice.
+  ok(await p.do(expense({ ...e, id: newest.id, date: newest.date, version: newest.version, repeat: "none" })));
+  assert.equal((await p.do(expense({ ...e, id, version: first.version, repeat: "monthly" }))).status, 409);
+  const now = (await rents()).find((x) => x.id === newest.id)!; ok(await p.do(expense({ ...e, id: newest.id, date: newest.date, version: now.version, repeat: "monthly" })));
+  // Deleted, taken over by the one before, then restored: still one that repeats.
+  ok(await p.do({ type: "deleteExpense", id: newest.id }));
+  const prev = (await rents()).filter((x) => !x.deleted).sort((x, y) => y.date.localeCompare(x.date))[0];
+  ok(await p.do(expense({ ...e, id: prev.id, date: prev.date, version: prev.version, repeat: "monthly" })));
+  await p.state(); ok(await p.do({ type: "restoreExpense", id: newest.id })); assert.equal((await live()).length, 1);
+  assert.equal((await p.do(expense({ ...e, id, version: first.version, description: "Rent paid" }))).status, 200);
+});

@@ -1,6 +1,6 @@
 "use client";
 import { BASE } from "@/lib/base";
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { parseQuick } from "@/lib/quick";
 import { CATEGORIES, CURRENCIES, categoryLabel, money, parseMoney, plain } from "@/lib/format";
 import { computeShares } from "@/lib/split";
@@ -37,9 +37,20 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const open = state.groups.filter((g) => !g.archived).sort(tripFirst);
   const [e] = useState(() => state.expenses.find((x) => x.id === id));
   const sp = e?.split;
-  const [groupId, setGroupId] = useState<string | null>(e ? e.groupId : g0 ?? (withPerson ? null : (open.find((g) => g.id === lastGroup()) ?? open[0])?.id ?? null));
-  const group = state.groups.find((g) => g.id === groupId);
   const [line, setLine] = useState("");
+  const [groupSet, setGroupId] = useState<string | null | undefined>(e ? e.groupId : undefined);
+  const isOpen = (id?: string | null) => !!id && open.some((g) => g.id === id);
+  // Worked out fresh each time: a group can be archived while this screen waits underneath.
+  const usual = isOpen(g0) ? g0! : withPerson ? null : isOpen(lastGroup()) ? lastGroup() : open[0]?.id ?? null;
+  const groupId = e ? e.groupId : groupSet === null || isOpen(groupSet) ? groupSet! : usual;
+  const group = state.groups.find((g) => g.id === groupId);
+  // Say so if the group disappears from under a half-typed expense.
+  const before = useRef(group);
+  useEffect(() => {
+    const old = before.current;
+    before.current = group;
+    if (!e && line && old && old.id !== group?.id && !isOpen(old.id)) toast(`${old.name} isn't open any more. This now goes to ${group?.name ?? "no group"}.`);
+  }); // eslint-disable-line
   const [descIn, setDesc] = useState(e?.description ?? ""), [amt, setAmt] = useState(e ? plain(e.amount) : "");
   const [currencySet, setCurrency] = useState<Currency | null>(e?.currency ?? null);
   const [picked, setCategory] = useState<Category | null>(e?.category ?? null), [dateSet, setDate] = useState<string | null>(e?.date ?? null);
@@ -75,7 +86,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
     setGroupId(v || null); setInnSet(g ? null : [me]); setHandSplit(false); setPayersSet([me]); setHandPaid(false); setPaid({}); setMany(false); setMode("equal"); setVals({}); setItems([{ name: "", amount: "", people: [] }]); setCurrency(null);
     if (!g) setSheet("split");
   };
-  const chooseMode = (m: Mode) => { setMode(m); setInn(inn); setVals(m === "shares" ? Object.fromEntries(inn.map((p) => [p, "1"])) : {}); };
+  const chooseMode = (m: Mode) => { if (m === mode) return; setMode(m); setInn(inn); setVals(m === "shares" ? Object.fromEntries(inn.map((p) => [p, "1"])) : {}); };
   const openSheet = (s: "payer" | "split") => { setQ(""); setSheet(s); };
 
   const { split, shares, problem } = useMemo(() => {
@@ -99,6 +110,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
     if (!desc.trim()) return stop("Say what it was for.");
     if (problem || !split) return stop(problem, "split");
     if (!payers.length) return stop("Choose who paid.", "payer");
+    if (quick?.several && !handPaid) { setMany(true); return stop("Tick everyone who paid and type how much each.", "payer"); }
     if (payers.length > 1 && paidSum !== total) return stop("What people paid doesn't add up to the total.", "payer");
     const p: Amounts = payers.length === 1 ? { [payers[0]]: total } : Object.fromEntries(payers.map((x) => [x, parseMoney(paid[x] ?? "") ?? 0]).filter(([, v]) => v));
     if (new Set([...Object.keys(p), ...Object.keys(shares)]).size < 2) return stop("Add someone to split this with.", "split");
@@ -114,7 +126,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const found = pool.filter((p) => person(p).name.toLowerCase().includes(q.trim().toLowerCase()));
   const symbol = money(0, currency).replace(/[\d.,\s]/g, "");
   const all = !!group && inn.length === pool.length;
-  const splitText = mode === "equal" ? (all ? `All ${pool.length}` : inn.length === 0 || (inn.length === 1 && inn[0] === me) ? "Choose people" : inn.length === 2 ? `${inn.includes(me) ? "You" : firstName(inn[0])} and ${firstName(inn.find((p) => p !== me && (inn.includes(me) || p !== inn[0]))!)}` : `${inn.length} people`) : MODES.find((m) => m.id === mode)!.label;
+  const splitText = mode === "equal" ? (all ? `All ${pool.length}` : inn.length === 0 || (inn.length === 1 && inn[0] === me) ? "Choose people" : inn.length === 1 ? `Only ${firstName(inn[0])}` : inn.length === 2 ? `${inn.includes(me) ? "You" : firstName(inn[0])} and ${firstName(inn.find((p) => p !== me && (inn.includes(me) || p !== inn[0]))!)}` : `${inn.length} people`) : MODES.find((m) => m.id === mode)!.label;
   const each = mode === "equal" && total > 0 && inn.length > 1 ? `${money(Math.ceil(total / inn.length), currency)} each` : "";
 
   const details = <>
@@ -154,7 +166,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
           </div>}
           {mode === "exact" && total > 0 && <p className={`small ${sum === total ? "soft" : "owe"}`} style={{ marginTop: 10 }}>{sum === total ? "Adds up." : `${money(Math.abs(total - sum), currency)} ${sum < total ? "left to assign" : "too much"}`}</p>}
           {mode === "percent" && <p className={`small ${sum === 10000 ? "soft" : "owe"}`} style={{ marginTop: 10 }}>{sum / 100}% of 100%</p>}
-        <div style={{ position: "sticky", bottom: "calc(-24px - env(safe-area-inset-bottom))", background: "var(--paper)", padding: "12px 0 calc(24px + env(safe-area-inset-bottom))", marginBottom: "calc(-24px - env(safe-area-inset-bottom))" }}><button className="btn dark wide" onClick={() => setSheet(null)}>Done</button></div>
+        <div className="m-done" style={{ bottom: "calc(-24px - env(safe-area-inset-bottom))", background: "var(--paper)", padding: "12px 0 calc(24px + env(safe-area-inset-bottom))", marginBottom: "calc(-24px - env(safe-area-inset-bottom))" }}><button className="btn dark wide" onClick={() => setSheet(null)}>Done</button></div>
       </Sheet>}
   </>;
   const payerText = payers.length > 1 ? `${payers.length} people` : payers.length ? (payers[0] === me ? "You" : firstName(payers[0])) : "Choose";

@@ -98,9 +98,9 @@ export function nextDate(date: string, repeat: Repeat, day: number): string | nu
 }
 
 // ---------- rows and permissions ----------
-interface ExpenseRow {
+interface ExpenseRow { currency: Currency;
   id: string; version: number; kind: Expense["kind"]; group_id: string | null; description: string; date: string;
-  payers: Amounts; shares: Amounts; participants: number[]; repeat: Repeat; repeat_day: number | null; next_date: string | null;
+  payers: Amounts; shares: Amounts; participants: number[]; repeat: Repeat; repeat_day: number | null; next_date: string | null; series: string | null;
   has_receipt: boolean; created_by: number; deleted: boolean;
 }
 interface GroupRow { id: string; name: string; members: number[]; archived: boolean; simplify: boolean }
@@ -155,6 +155,7 @@ async function saveExpense(me: number, raw: Raw): Promise<Done> {
   if (Object.values(shares).reduce((s, v) => s + v, 0) !== amount || Object.values(shares).some((v) => !(v > 0)))
     throw bad("This split doesn't add up to the total.");
   const participants = peopleIn(payers, shares);
+  if (!id && !groupId && !participants.includes(me)) throw new HttpError(403, "Outside a group you can only add expenses you're part of.");
 
   return tx(async (db) => {
     let old: ExpenseRow | null = null;
@@ -172,8 +173,13 @@ async function saveExpense(me: number, raw: Raw): Promise<Done> {
       const outside = [...new Set([...participants, ...(old?.participants ?? [])])].filter((p) => !group.members.includes(p));
       for (const p of outside) {
         if (old?.group_id !== group.id || !old.participants.includes(p)) throw bad(`${nameOf(p)} isn't in this group.`);
-        if ((old.payers[p] ?? 0) !== (payers[p] ?? 0) || (old.shares[p] ?? 0) !== (shares[p] ?? 0)) guardLeavers(old, group);
+        // Anyone's change moves who owes whom, the person who left included.
+        if (old.currency !== currency || [...participants, ...old.participants].some((x) => (old.payers[x] ?? 0) !== (payers[x] ?? 0) || (old.shares[x] ?? 0) !== (shares[x] ?? 0))) guardLeavers(old, group);
       }
+    }
+    if (old?.series && old.repeat === "none" && repeat !== "none") {
+      const { rows: live } = await db.query("select date from expenses where series = $1 and id <> $2 and date > $3 and not deleted order by date desc limit 1", [old.series, id, old.date]);
+      if (live[0]) throw new HttpError(409, `There's a newer one from ${live[0].date.split("-").reverse().join("/")}. Set the repeat on that one, or this would add it twice.`);
     }
     const keepRepeat = old && old.repeat === repeat && old.date === date;
     const repeatDay = keepRepeat ? old!.repeat_day : repeat === "none" ? null : Number(date.slice(8));
@@ -207,6 +213,9 @@ const setDeleted = (me: number, rawId: unknown, deleted: boolean): Promise<Done>
   if (e.deleted !== deleted) {
     guardLeavers(e, group);
     await db.query("update expenses set deleted = $2, version = version + 1, updated_at = now() where id = $1", [e.id, deleted]);
+    // Another copy may have taken over the repeat while this one was gone.
+    if (!deleted && e.series && e.repeat !== "none") await db.query(`update expenses set repeat = 'none', repeat_day = null, next_date = null where id = $1
+      and exists (select 1 from expenses x where x.series = $2 and x.id <> $1 and not x.deleted and x.repeat <> 'none')`, [e.id, e.series]);
     await log(db, me, deleted ? "expense_deleted" : "expense_restored", e.group_id, e.id, e.description);
   }
   return { id: e.id };
@@ -220,7 +229,13 @@ async function settle(me: number, a: Raw): Promise<Done> {
     from: person(p.from), to: person(p.to), amount: amountOf(p.amount), currency: currencyOf(p.currency),
     groupId: p.groupId === null || p.groupId === undefined ? null : uuid(p.groupId, "group"),
   })).sort((x, y) => (x.groupId ?? "").localeCompare(y.groupId ?? ""));
+  const key = a.key === undefined ? null : uuid(a.key, "payment");
   return tx(async (db) => {
+    if (key) { // the same save arriving again: the first one counted
+      const { rows } = await db.query("select created_by from expenses where id = $1", [key]);
+      if (rows[0]?.created_by === me) return { id: key };
+      if (rows[0]) throw bad("That didn't save. Try again.");
+    }
     let id: string | undefined;
     for (const p of payments) {
       if (p.from === p.to) throw bad("Choose two different people.");
@@ -228,12 +243,19 @@ async function settle(me: number, a: Raw): Promise<Done> {
         const group = await myGroup(db, me, p.groupId, "share");
         for (const who of [p.from, p.to]) if (!group.members.includes(who)) throw bad(`${nameOf(who)} isn't in this group.`);
       } else if (p.from !== me && p.to !== me) throw new HttpError(403, "You can only record payments you made or received.");
-      const { rows } = await db.query(`insert into expenses (kind, group_id, description, category, currency, amount, date, payers, shares, participants, notes, created_by)
-        values ('settlement',$1,'Payment','other',$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+      // Both people often record the same payment. Lock the pair so two at once can't slip past each other.
+      await db.query("select pg_advisory_xact_lock(724302, $1)", [Math.min(p.from, p.to) * 100 + Math.max(p.from, p.to)]);
+      if (a.sure !== true) {
+        const { rows: twin } = await db.query(`select created_by from expenses where kind = 'settlement' and not deleted and group_id is not distinct from $1 and currency = $2
+          and amount = $3 and payers ? $4 and shares ? $5 and created_at > now() - interval '2 days' limit 1`, [p.groupId, p.currency, p.amount, String(p.from), String(p.to)]);
+        if (twin[0]) throw new HttpError(409, `${twin[0].created_by === me ? "You" : nameOf(twin[0].created_by)} already recorded this payment. Record it again only if the money was paid twice.`, true);
+      }
+      const { rows } = await db.query(`insert into expenses (kind, group_id, description, category, currency, amount, date, payers, shares, participants, notes, created_by, id)
+        values ('settlement',$1,'Payment','other',$2,$3,$4,$5,$6,$7,$8,$9,coalesce($10::uuid, gen_random_uuid())) returning id`,
         [p.groupId, p.currency, p.amount, date, JSON.stringify({ [p.from]: p.amount }), JSON.stringify({ [p.to]: p.amount }),
-          [p.from, p.to].sort((x, y) => x - y), notes, me]);
-      id = rows[0].id;
-      await log(db, me, "settled", p.groupId, id!, "Payment");
+          [p.from, p.to].sort((x, y) => x - y), notes, me, id ? null : key]);
+      id ??= rows[0].id as string;
+      await log(db, me, "settled", p.groupId, rows[0].id, "Payment");
     }
     return { id };
   });
@@ -256,7 +278,16 @@ async function saveGroup(me: number, raw: Raw): Promise<Done> {
       return { id: rows[0].id };
     }
     const old = await myGroup(db, me, id, "update");
+    if (raw.seen !== undefined && [...personList(raw.seen)].sort().join() !== [...old.members].sort().join())
+      throw new HttpError(409, "Someone else just changed who's in this group. Open it again to see the latest.");
     const leaving = old.members.filter((m) => !members.includes(m));
+    if (old.simplify && !simplify) {
+      const { rows } = await db.query("select currency, payers, shares from expenses where group_id = $1 and not deleted", [id]);
+      for (const cur of new Set(rows.map((r) => r.currency))) {
+        const gone = pairDebts(rows.filter((r) => r.currency === cur)).flatMap((d) => [d.from, d.to]).find((p) => !members.includes(p));
+        if (gone) throw new HttpError(409, `${nameOf(gone)} left this group settled up, which only works while debts are simplified. Keep Simplify debts on.`);
+      }
+    }
     if (leaving.length) {
       const { rows } = await db.query("select currency, payers, shares from expenses where group_id = $1 and not deleted", [id]);
       for (const cur of new Set(rows.map((r) => r.currency))) {
@@ -344,13 +375,13 @@ async function makeRepeats(date: string) {
       const e = rows[0] as ExpenseRow | undefined;
       if (!e) return false;
       const day = e.repeat_day ?? Number(e.date.slice(8));
-      await db.query("update expenses set repeat = 'none', next_date = null, repeat_day = null, version = version + 1 where id = $1", [e.id]);
+      await db.query("update expenses set repeat = 'none', next_date = null, repeat_day = null, series = coalesce(series, id), version = version + 1 where id = $1", [e.id]);
       if (e.group_id) {
         const { rows: g } = await db.query("select members from groups where id = $1 for share", [e.group_id]);
         if (e.participants.some((p) => !g[0].members.includes(p))) return true; // someone left, so the repeat ends
       }
-      const copy = await db.query(`insert into expenses (kind, group_id, description, category, currency, amount, date, payers, shares, split, participants, notes, repeat, repeat_day, next_date, created_by)
-        select kind, group_id, description, category, currency, amount, $2, payers, shares, split, participants, notes, $3, $4, $5, created_by from expenses where id = $1 returning id`,
+      const copy = await db.query(`insert into expenses (kind, group_id, description, category, currency, amount, date, payers, shares, split, participants, notes, repeat, repeat_day, next_date, created_by, series)
+        select kind, group_id, description, category, currency, amount, $2, payers, shares, split, participants, notes, $3, $4, $5, created_by, series from expenses where id = $1 returning id`,
         [e.id, e.next_date, e.repeat, day, nextDate(e.next_date!, e.repeat, day)]);
       await log(db, e.created_by, "expense_repeated", e.group_id, copy.rows[0].id, e.description);
       return true;
@@ -371,7 +402,7 @@ select
     'archived', archived, 'createdBy', created_by, 'createdAt', created_at) order by created_at desc) from mine) as groups,
  (select json_agg(json_build_object('id', s.id, 'version', s.version, 'kind', s.kind, 'groupId', s.group_id, 'description', s.description,
     'category', s.category, 'currency', s.currency, 'amount', s.amount, 'date', s.date, 'payers', s.payers, 'shares', s.shares, 'split', s.split,
-    'notes', s.notes, 'repeat', s.repeat, 'hasReceipt', s.has_receipt, 'comments', coalesce(c.list, '[]'::json), 'createdBy', s.created_by,
+    'notes', s.notes, 'repeat', s.repeat, 'series', s.series, 'hasReceipt', s.has_receipt, 'comments', coalesce(c.list, '[]'::json), 'createdBy', s.created_by,
     'createdAt', s.created_at, 'updatedAt', s.updated_at, 'deleted', s.deleted) order by s.date desc, s.created_at desc)
   from seen s left join (select expense_id, json_agg(json_build_object('id', id, 'by', by_id, 'text', body, 'at', at) order by at) as list
     from comments group by expense_id) c on c.expense_id = s.id) as expenses,

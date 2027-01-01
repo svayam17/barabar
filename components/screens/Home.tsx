@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { useMemo, type CSSProperties } from "react";
 import { allDebts } from "@/lib/split";
 import { money } from "@/lib/format";
 import type { Currency } from "@/lib/types";
@@ -32,7 +32,7 @@ export default function Home() {
   return (
     <div className="page">
       <header className="head"><div className="head-bar"><span><span className="wordmark">Splitright.</span></span><Dots /></div></header>
-      <h1 className="total"><Roll className={net > 0 ? "owed" : net < 0 ? "owe" : ""} value={money(Math.abs(net), cur)} /><span className="total-sub">{net > 0 ? "you're owed" : net < 0 ? "you owe" : debts ? "you come out even" : "you're all even"}</span></h1>
+      <h1 className="total" style={{ "--n": money(Math.abs(net), cur).length } as CSSProperties}><Roll className={net > 0 ? "owed" : net < 0 ? "owe" : ""} value={money(Math.abs(net), cur)} /><span className="total-sub">{net > 0 ? "you're owed" : net < 0 ? "you owe" : debts ? "you come out even" : "you're all even"}</span></h1>
       {both.map(([c, v]) => <p key={c} className="small soft" style={{ marginTop: 6 }}>{[v.owe ? `You owe ${money(v.owe, c)}` : "", v.owed ? `you're owed ${money(v.owed, c)}` : ""].filter(Boolean).join(", ").replace(/^y/, "Y")}</p>)}
       {debts && <button className="btn dark pill" style={{ marginTop: 20 }} onClick={() => go({ name: "settle" })}>Settle up</button>}
       {groups.length > 0 && <Section title={groups.length > 1 ? "Your groups" : "Your group"} dot="yellow" action={<button className="link" onClick={() => go({ name: "groups" })}>{groups.length > 3 ? `See all ${groups.length}` : "All groups"}</button>}>{groups.slice(0, 3).map((g) => <GroupRow key={g.id} g={g} />)}</Section>}

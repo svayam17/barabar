@@ -29,7 +29,7 @@ export interface Expense {
   description: string; category: Category; currency: Currency; amount: number;
   date: string; // YYYY-MM-DD
   payers: Amounts; shares: Amounts; // settlement: payers={from:amount}, shares={to:amount}
-  split: Split | null; notes: string; repeat: Repeat; hasReceipt: boolean;
+  split: Split | null; notes: string; repeat: Repeat; series: string | null; /* shared by every copy of a repeating expense */ hasReceipt: boolean;
   comments: Comment[]; createdBy: PersonId; createdAt: string; updatedAt: string; deleted: boolean;
 }
 export interface Activity {
@@ -54,9 +54,9 @@ export type Action =
   | { type: "saveExpense"; expense: ExpenseInput }
   | { type: "deleteExpense"; id: string }
   | { type: "restoreExpense"; id: string }
-  | { type: "settle"; payments: { from: PersonId; to: PersonId; amount: number; currency: Currency; groupId: string | null }[]; date: string; notes: string }
+  | { type: "settle"; payments: { from: PersonId; to: PersonId; amount: number; currency: Currency; groupId: string | null }[]; date: string; notes: string; key?: string; sure?: boolean }
   | { type: "comment"; expenseId: string; text: string }
-  | { type: "saveGroup"; group: { id?: string; name: string; color: Group["color"]; members: PersonId[]; simplify: boolean; currency: Currency } }
+  | { type: "saveGroup"; group: { id?: string; name: string; color: Group["color"]; members: PersonId[]; simplify: boolean; currency: Currency; seen?: PersonId[] } } // seen: the members when the form was opened
   | { type: "archiveGroup"; id: string; archived: boolean }
   | { type: "setUpi"; upi: string }
   | { type: "changePin"; current: string; next: string }

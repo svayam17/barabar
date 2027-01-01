@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import type { Currency, Expense } from "@/lib/types";
 import { categoryLabel, money, monthLabel } from "@/lib/format";
 import { useApp } from "../store";
-import { Empty, Header, Section } from "../ui";
+import { Big, Empty, Header, Section } from "../ui";
 import css from "./b.module.css";
 
 const sum = (list: Expense[], pick: (e: Expense) => number) => list.reduce((s, e) => s + pick(e), 0);
@@ -94,8 +94,8 @@ export default function Insights() {
         </div>
         {currencies.length > 1 && <div className="wrap" role="group" aria-label="Currency">{currencies.map((c) => <button key={c} className="chip" aria-pressed={c === currency} onClick={() => setPicked(c)}>{c}</button>)}</div>}
         <div className="split" style={{ marginTop: 8 }}>
-          <div><span className="small">Your share</span><span className="big">{money(spent, currency)}</span></div>
-          <div><span className="small">You paid</span><span className="big">{money(paid, currency)}</span></div>
+          <div><span className="small">Your share</span><Big>{money(spent, currency)}</Big></div>
+          <div><span className="small">You paid</span><Big>{money(paid, currency)}</Big></div>
         </div>
         {paid !== spent && <p className="soft small">{paid > spent ? `You paid ${money(paid - spent, currency)} more than your share.` : `Others covered ${money(spent - paid, currency)} for you.`}</p>}
       </div>

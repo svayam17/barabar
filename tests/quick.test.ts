@@ -32,7 +32,7 @@ test("limits", () => {
 
 test("which number is the price", () => {
   money("3 pizzas 900", 900, "3 pizzas"); money("2 chai 40", 40, "2 chai"); money("24 eggs 180", 180, "24 eggs");
-  money("25 eggs 180", 25); money("900 pizzas 3", 900, "Pizzas 3"); money("3.5 x 900", 3.5);
+  money("25 eggs 180", 180, "25 eggs"); money("900 pizzas 3", 900, "Pizzas 3"); money("3.5 x 900", 900);
   money("3 pizzas 900 with dev", 900, "3 pizzas"); money("5 rooms ₹8000 oyo", 8000, "5 rooms oyo"); money("1200 room 4 ₹50 tip", 50);
   money("dinner 1200 yesterday", 1200, "Dinner yesterday"); money("dinner for 4 1200", 1200, "Dinner for 4"); money("a 10 b 20 c", null, "A 10 b 20 c");
   for (const s of ["A2 milk", "4x4 ride", "7up", "t20 match", "room A101", "1200dinner", "12:30 lunch", "5km"]) money(s, null);
@@ -128,4 +128,31 @@ test("a money mark sets the currency", () => {
   const of = (l: string) => { const r = parseQuick(l, { me: 1, pool: [{ id: 1, name: "A" }] }); return [r.amount, r.currency]; };
   assert.deepEqual(of("$50 dinner"), [5000, "USD"]); assert.deepEqual(of("€12.50 cab"), [1250, "EUR"]); assert.deepEqual(of("£9 tea"), [900, "GBP"]);
   assert.deepEqual(of("₹50 chai"), [5000, "INR"]); assert.deepEqual(of("rs 50 chai"), [5000, "INR"]); assert.deepEqual(of("50 chai"), [5000, null]);
+});
+
+test("other numbers in the line aren't taken for the price", () => {
+  const all = ["Mahek Gupta", "Svayam Shah", "Dev", "Purva"].map((name, i) => ({ id: i + 1, name })), q = (l: string) => parseQuick(l, { me: 2, pool: all });
+  for (const [l, rupees] of [["2 rooms 4500 manali", 4500], ["3 pizzas 900 yesterday", 900], ["dinner 1200 for 4", 1200], ["cab 500 terminal 2", 500], ["31 dec dinner 1200", 1200], ["30 beers 4500", 4500],
+    ["dinner 1200 on 31 dec", 1200], ["5 star hotel 9000", 9000], ["1,20,000 villa", 120000], ["train 1200 pnr 2456789", 1200], ["cab 500 98765 43210", 500], ["new year party 5000 2027", 5000], ["8.30 dinner 1200", 1200],
+    ["1.5 k villa", 1500], ["4 tickets 500 each", 2000], ["3 x 900 rafting", 2700], ["2027 chai", 2027], ["12 coffee", 12], ["jan 5 cab 700", 700], ["450+200 dinner", 650], ["20 chai", 20]] as [string, number][])
+    assert.equal(q(l).amount, rupees * 100, l);
+  for (const [l, c] of [["50 usd dinner", "USD"], ["20 € dinner", "EUR"], ["aed 30 cab", "AED"], ["300 baht massage", "THB"], ["300 rs cab", "INR"]] as const) assert.equal(q(l).currency, c, l);
+});
+test("people with more words after them, people left out, and repayments", () => {
+  const all = ["Mahek Gupta", "Svayam Shah", "Dev", "Purva"].map((name, i) => ({ id: i + 1, name })), q = (l: string) => parseQuick(l, { me: 2, pool: all });
+  for (const l of ["1200 cab with dev to airport", "1200 maggi with dev at cafe", "1200 cab with dev yesterday"]) assert.deepEqual(q(l).people, [2, 3], l);
+  assert.deepEqual(q("900 dinner without dev").people, [1, 2, 4]); assert.equal(q("500 gift for dev").people, null);
+  assert.deepEqual(q("500 to dev").repay, { from: 2, to: 3 }); assert.deepEqual(q("i paid dev 500").repay, { from: 2, to: 3 }); assert.deepEqual(q("gave purva 500 cash").repay, { from: 2, to: 4 });
+  assert.deepEqual(q("dev paid me 500").repay, { from: 3, to: 2 }); assert.deepEqual(q("dev gave me back 500").repay, { from: 3, to: 2 });
+  for (const l of ["500 cab to dev", "500 cab paid by dev", "dev paid 500", "500 dev", "500 dinner with dev", "paid 500 dinner", "500 to airport"]) assert.equal(q(l).repay, null, l);
+  assert.equal(q("900 dinner paid by dev and purva").several, true); assert.equal(q("900 dinner paid by dev").several, false); assert.equal(q("900 dinner").several, false);
+});
+
+test("everyday lines from a trip", () => {
+  const all = ["Mahek Gupta", "Svayam Shah", "Dev", "Purva"].map((name, i) => ({ id: i + 1, name })), q = (l: string) => parseQuick(l, { me: 2, pool: all });
+  for (const [l, rupees] of [["2 chai 30", 30], ["3 samosa 30", 30], ["room 203 1500 each", 1500], ["bus tickets 31 dec 1400 each", 1400], ["dinner at 9 500 each", 500], ["4 x 4 jeep 5000", 5000], ["2 x 2 volvo 1400", 1400],
+    ["1200 x 3 snow suits", 3600], ["hotel 3k x 4", 12000], ["2030 dinner at 9", 2030], ["2025 hotel 2 rooms", 2025], ["31 marie biscuit 2 packs", 31], ["4 tickets 500 each", 2000], ["3 x 900 rafting", 2700], ["10 parking", 10],
+    ["20 water bottle", 20], ["chai 10", 10], ["12.5 coffee 2", 12.5], ["petrol 1500 on day 2", 1500], ["day 3 lunch 2200", 2200], ["rohtang permit 550 x 24", 13200], ["new year cake 1,499", 1499], ["5k bonfire", 5000], ["auto 31", 31],
+    ["2.5k snow suit", 2500], ["24 log dinner 9600", 9600], ["maggi 60", 60], ["500 toll 2 jan", 500], ["hotel 1500 room 203", 1500], ["gloves 250 + cap 150", 400], ["dal makhani 340 naan 120", 460], ["shared auto 20 each 5 people", 100], ["snow bike 1500 per person 4 people", 6000], ["zipline 800x2", 1600], ["cab 500 to 1200", 1200], ["hotel 1500 seat 32 dinner 400", 1900], ["volvo 1400 seat 32", 1400], ["lunch 1800 table 45", 1800], ["hotel room 2 nights 1500 per night", 3000], ["3 x 900 + 200 tip", 2900], ["2 nights x 1500", 3000], ["200 + 1200 x 3 suits", 3800]] as [string, number][]) assert.equal(q(l).amount, rupees * 100, l);
+  assert.deepEqual(q("200 cake for me").people, [2]); assert.equal(q("200 cake for dev").people, null);
 });

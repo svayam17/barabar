@@ -23,10 +23,21 @@ function hashOf({ name, ...rest }: View): string {
 }
 
 interface App {
-  state: State; me: PersonId; view: View; person(id: PersonId): Person; firstName(id: PersonId): string; nameOf(id: PersonId): string;
+  state: State; me: PersonId; view: View; cameBack: boolean; person(id: PersonId): Person; firstName(id: PersonId): string; nameOf(id: PersonId): string;
   /** `hold`: show the result no sooner than this many ms, so an animation can finish first. */
-  run(a: Action, hold?: number): Promise<{ ok: true; id?: string } | null>; refresh(): Promise<void>;
+  /** `onConfirm` gets the server's question when something needs a second yes. */
+  run(a: Action, hold?: number, onConfirm?: (question: string) => void): Promise<{ ok: true; id?: string } | null>; refresh(): Promise<void>;
   go(v: View, opts?: { replace?: boolean }): void; back(): void; toast(t: string): void; signOut(): Promise<void>;
+}
+// crypto.randomUUID needs https, which a phone testing over Wi-Fi may not have
+const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128; return [...b].map((x) => x.toString(16).padStart(2, "0")).join("").replace(/^(.{8})(.{4})(.{4})(.{4})/, "$1-$2-$3-$4-"); };
+/** The same id for the same content, until `done()`. An unchanged retry after a lost reply then can't count twice. */
+export function useSendKey() {
+  const sent = useRef({ what: "", key: "" });
+  return useMemo(() => ({
+    keyFor(x: unknown) { const what = JSON.stringify(x); if (sent.current.what !== what) sent.current = { what, key: uuid() }; return sent.current.key; },
+    done() { sent.current = { what: "", key: "" }; },
+  }), []);
 }
 const Ctx = createContext<App | null>(null);
 export const useApp = () => useContext(Ctx)!;
@@ -39,7 +50,10 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
   const [msg, setMsg] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const loaded = useRef(false); // once it has loaded, a hiccup in the database never throws anyone out
-  const seq = useRef(0), depth = useRef(0);
+  const seq = useRef(0);
+  // The screens visited, and which one this is. Back inside the app then never leaves it by mistake.
+  const trail = useRef<{ list: string[]; at: number; going: boolean }>({ list: [], at: 0, going: false });
+  const [cameBack, setCameBack] = useState(false);
 
   const toast = useCallback((t: string) => { setMsg(t); clearTimeout(timer.current); timer.current = setTimeout(() => setMsg(""), 2500); }, []);
   const refresh = useCallback(async () => {
@@ -54,7 +68,14 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
   }, []);
 
   useEffect(() => {
-    const onHash = () => { setView(readView()); };
+    const onHash = () => {
+      const t = trail.current, h = location.hash, went = t.going;
+      t.going = false;
+      const older = !went && t.list[t.at] !== h && t.at > 0 && t.list[t.at - 1] === h, newer = !went && !older && t.list[t.at + 1] === h;
+      if (older) t.at--; else if (newer) t.at++; else if (t.list[t.at] !== h) { t.list = went ? [...t.list.slice(0, t.at + 1), h] : [h]; t.at = t.list.length - 1; }
+      setCameBack(older); setView(readView());
+    };
+    trail.current = { list: [location.hash], at: 0, going: false };
     onHash(); refresh();
     const onShow = () => { if (document.visibilityState === "visible") refresh(); };
     const poll = setInterval(onShow, 20000);
@@ -64,31 +85,41 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
   }, [refresh]);
 
   const go = useCallback((v: View, opts?: { replace?: boolean }) => {
-    if (opts?.replace) location.replace(hashOf(v)); else { depth.current++; location.hash = hashOf(v); }
+    const h = hashOf(v), t = trail.current;
+    if (h === location.hash) return;
+    if (opts?.replace && t.at > 0 && t.list[t.at - 1] === h) return history.back();
+    if (opts?.replace) { t.list[t.at] = h; location.replace(h); } else { t.going = true; location.hash = h; }
   }, []);
   const back = useCallback(() => {
-    if (depth.current > 0) { depth.current--; history.back(); } else location.replace("#/home");
+    const t = trail.current;
+    if (t.at > 0) history.back(); else { t.list[0] = "#/home"; location.replace("#/home"); }
   }, []);
-  const run = useCallback(async (a: Action, hold = 0) => {
+  const run = useCallback(async (a: Action, hold = 0, onConfirm?: (question: string) => void) => {
     const until = Date.now() + hold;
     try {
       const r = await fetch(BASE + "/api/do", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a) });
       const j = await r.json().catch(() => ({}));
+      if (!r.ok && j.confirm && onConfirm) { onConfirm(j.error); return null; }
       if (!r.ok) { toast(j.error ?? "That didn't save. Try again."); if (r.status === 401) setOut(true); if (r.status === 409) refresh(); return null; }
       if (until > Date.now()) await new Promise((ok) => setTimeout(ok, until - Date.now()));
       await refresh();
       return j as { ok: true; id?: string };
     } catch { toast("No connection. Check your internet and try again."); return null; }
   }, [refresh, toast]);
-  const signOut = useCallback(async () => { await fetch(BASE + "/api/session", { method: "DELETE" }).catch(() => {}); location.replace("#/home"); setState(null); setOut(true); }, []);
+  const signOut = useCallback(async () => {
+    const r = await fetch(BASE + "/api/session", { method: "DELETE" }).catch(() => null);
+    if (!r?.ok) return toast("You're still signed in. Check your internet and try again.");
+    seq.current++; // drops any refresh already on its way
+    loaded.current = false; location.replace("#/home"); setState(null); setOut(true);
+  }, [toast]);
 
   const app = useMemo<App | null>(() => {
     if (!state) return null;
     const byId = new Map(state.people.map((p) => [p.id, p]));
     const person = (id: PersonId) => byId.get(id) ?? { id, name: "Unknown", upi: null, joined: false };
     const firstName = (id: PersonId) => person(id).name.split(" ")[0];
-    return { state, me: state.me, view, person, firstName, nameOf: (id) => (id === state.me ? "You" : person(id).name), run, refresh, go, back, toast, signOut };
-  }, [state, view, run, refresh, go, back, toast, signOut]);
+    return { state, me: state.me, view, cameBack, person, firstName, nameOf: (id) => (id === state.me ? "You" : person(id).name), run, refresh, go, back, toast, signOut };
+  }, [state, view, cameBack, run, refresh, go, back, toast, signOut]);
 
   if (out) return <>{signedOut(() => { setOut(false); refresh(); })}</>;
   if (!app) return failed

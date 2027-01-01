@@ -107,8 +107,10 @@ async function count(key: string, limit: number, seconds: number, message: strin
 const clear = (...keys: string[]) =>
   pool().query("delete from attempts where key = any($1) or reset_at < now()", [keys]);
 
+// Everyone arriving through soconn.in shares Cloudflare's address, so the Worker adds who it is. It only ever splits
+// people apart: the limit across everyone together still holds if somebody makes one up.
 const ipOf = (req: Request) =>
-  (req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown").trim().slice(0, 64);
+  `${(req.headers.get("x-visitor") ?? "").slice(0, 45)}|${(req.headers.get("x-real-ip") || req.headers.get("x-forwarded-for")?.split(",")[0] || "unknown").trim().slice(0, 64)}`;
 export async function countCodeTry(req: Request) {
   // Behind the website many people can share one address, so this stays roomy.
   await count(`code:${ipOf(req)}`, 30, 900, "Too many tries. Wait 15 minutes, then try again.");
