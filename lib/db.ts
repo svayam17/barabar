@@ -1,8 +1,9 @@
 import pg from "pg";
 import { randomBytes } from "node:crypto";
 import { PEOPLE } from "./people.ts";
+import { TRIP_GROUP } from "./types.ts";
 
-const SCHEMA_VERSION = `1-${PEOPLE.length}`;
+const SCHEMA_VERSION = `2-${PEOPLE.length}`;
 export type Db = pg.PoolClient;
 
 export const databaseUrl = () => process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
@@ -84,6 +85,8 @@ async function prepare(): Promise<string> {
     await db.query("select pg_advisory_xact_lock(724301)");
     await db.query(SCHEMA);
     await db.query("insert into people (id) select unnest($1::int[]) on conflict do nothing", [PEOPLE.map((p) => p.id)]);
+    await db.query(`insert into groups (id, name, color, members, simplify, currency, created_by)
+      values ($1, 'Manali trip', 'blue', $2, true, 'INR', 2) on conflict (id) do nothing`, [TRIP_GROUP, PEOPLE.map((p) => p.id)]);
     await db.query("insert into app_settings values ('secret', $1) on conflict do nothing", [randomBytes(32).toString("hex")]);
     await db.query("insert into app_settings values ('schema', $1) on conflict (key) do update set value = excluded.value", [SCHEMA_VERSION]);
     return (await db.query("select value from app_settings where key = 'secret'")).rows[0].value as string;

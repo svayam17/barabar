@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { PGlite } from "@electric-sql/pglite";
 import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
 import { netsOf } from "../lib/split.ts";
-import type { Action, ExpenseInput, State } from "../lib/types.ts";
+import { TRIP_GROUP, type Action, type ExpenseInput, type State } from "../lib/types.ts";
 
 // Drives the real route handlers against a real (in-process) Postgres.
 const PORT = Number(process.env.TEST_DB_PORT ?? 5433);
@@ -22,6 +22,7 @@ before(async () => { db = await PGlite.create(); server = new PGLiteSocketServer
 after(async () => { await pool().end(); await server.stop(); await db.close(); });
 
 const HOST = "barabar.test";
+const own = (s: State) => s.groups.filter((g) => g.id !== TRIP_GROUP); // everyone also has the shared trip
 class Browser {
   jar = new Map<string, string>();
   ip = "1.1.1.1";
@@ -101,7 +102,7 @@ test("groups and expenses stay between the people in them", async () => {
   group = ok(await a.do({ type: "saveGroup", group: { name: "Goa", color: "blue", members: [1, 2, 3], simplify: true, currency: "INR" } }));
   const id = ok(await a.do(expense({ groupId: group, receipt: JPEG })));
   const priv = ok(await a.do(expense({ split: { mode: "equal", people: [1, 2] }, receipt: JPEG })));
-  for (const x of [a, b, c]) assert.equal((await x.state()).groups.length, 1);
+  for (const x of [a, b, c]) assert.equal(own(await x.state()).length, 1);
   assert.equal((await b.state()).expenses.length, 2);
   assert.equal((await c.state()).expenses.length, 1);
   assert.equal((await c.receipt(priv)).status, 404);
@@ -109,7 +110,7 @@ test("groups and expenses stay between the people in them", async () => {
   assert.equal(pic.headers.get("content-type"), "image/jpeg");
   assert.equal((await pic.arrayBuffer()).byteLength, 8);
   const s = await outsider.state();
-  assert.deepEqual([s.groups, s.expenses, s.activity], [[], [], []]);
+  assert.deepEqual([own(s), s.expenses, s.activity], [[], [], []]);
   assert.equal((await outsider.receipt(id)).status, 404);
   assert.equal((await new Browser().receipt(id)).status, 401);
   for (const act of [
@@ -162,7 +163,7 @@ test("nobody leaves a group while owing; settling up lets them", async () => {
   assert.deepEqual(netsOf(live), { 1: 30000, 2: -30000 });
   assert.equal((await a.do(expense({ id: pay, version: 1, groupId: group }))).status, 400);
   ok(await a.do(drop));
-  assert.equal((await c.state()).groups.length, 0);
+  assert.equal(own(await c.state()).length, 0);
   assert.equal((await a.do({ type: "deleteExpense", id: pay })).status, 409);
   const old = live.find((e) => e.kind === "expense")!;
   assert.equal((await a.do(expense({ id: old.id, version: old.version, groupId: group, amount: 60000, payers: { 1: 60000 } }))).status, 409);
@@ -198,4 +199,22 @@ test("PIN change signs out other devices; only the admin resets PINs", async () 
   assert.equal((await b.do({ type: "setUpi", upi: "nope" })).status, 400);
   ok(await b.do({ type: "setUpi", upi: "svayam@okbank" }));
   assert.equal((await b.state()).people[1].upi, "svayam@okbank");
+});
+
+test("everyone is in the trip group, and updating an older database keeps its data", async () => {
+  const q = (t: string, v?: unknown[]) => pool().query(t, v);
+  const trip = async () => (await q("select name, members, archived from groups where id = $1", [TRIP_GROUP])).rows[0];
+  const again = async () => { (globalThis as { __ready?: unknown }).__ready = undefined; await session.GET(new Browser().req("/api/session")); };
+  assert.equal((await trip()).name, "Manali trip");
+  assert.deepEqual((await trip()).members, Array.from({ length: 24 }, (_, i) => i + 1));
+  // An edited trip isn't reset by another start.
+  await q("update groups set name = 'Manali 2027' where id = $1", [TRIP_GROUP]);
+  await again(); assert.equal((await trip()).name, "Manali 2027");
+  // The version already live: no trip group, but real data.
+  await q("delete from expenses where group_id = $1", [TRIP_GROUP]); await q("delete from groups where id = $1", [TRIP_GROUP]);
+  await q("update app_settings set value = '1-24' where key = 'schema'");
+  const counts = async () => (await q("select (select count(*) from expenses) e, (select count(*) from groups where id <> $1) g, (select count(*) from people where pin_hash is not null) p, (select value from app_settings where key='secret') s", [TRIP_GROUP])).rows[0];
+  const before = await counts(); assert.ok(Number(before.e) > 0 && Number(before.p) > 0);
+  await again();
+  assert.deepEqual(await counts(), before); assert.equal((await trip()).members.length, 24);
 });

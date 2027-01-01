@@ -37,7 +37,7 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const seq = useRef(0), depth = useRef(0);
 
-  const toast = useCallback((t: string) => { setMsg(t); clearTimeout(timer.current); timer.current = setTimeout(() => setMsg(""), 3500); }, []);
+  const toast = useCallback((t: string) => { setMsg(t); clearTimeout(timer.current); timer.current = setTimeout(() => setMsg(""), 2500); }, []);
   const refresh = useCallback(async () => {
     const n = ++seq.current;
     try {

@@ -1,8 +1,8 @@
 "use client";
 import { netsOf } from "@/lib/split";
-import type { Currency, Group } from "@/lib/types";
+import { TRIP_GROUP, type Currency, type Group } from "@/lib/types";
 import { useApp } from "../store";
-import { Empty, Header, Money, Section } from "../ui";
+import { Header, Icon, Money, Section } from "../ui";
 
 export function myNets(expenses: ReturnType<typeof useApp>["state"]["expenses"], groupId: string, me: number): [Currency, number][] {
   const list = expenses.filter((e) => e.groupId === groupId && !e.deleted);
@@ -14,18 +14,22 @@ export function GroupRow({ g }: { g: Group }) {
   return (
     <button className="item" onClick={() => go({ name: "group", id: g.id })}>
       <span className={`petal ${g.color}`} style={{ width: 26, height: 18, margin: "0 6px" }} />
-      <span className="grow"><span className="item-title ellipsis" style={{ display: "block" }}>{g.name}</span><span className="item-sub">{g.members.length} people</span></span>
+      <span className="grow"><span className="item-title ellipsis" style={{ display: "block" }}>{g.name}</span><span className="item-sub">You and {g.members.length - 1} {g.members.length === 2 ? "other" : "others"}</span></span>
       <span className="right">{nets.length ? nets.map(([c, v]) => <span key={c} style={{ display: "block" }}><span className="small soft">{v > 0 ? "owed " : "you owe "}</span><Money amount={v} currency={c} tone="auto" /></span>) : <span className="small soft">even</span>}</span>
     </button>
   );
 }
+/** The shared trip group always comes first. */
+export const tripFirst = (a: Group, b: Group) => Number(b.id === TRIP_GROUP) - Number(a.id === TRIP_GROUP);
+
 export default function Groups() {
   const { state, go } = useApp();
-  const open = state.groups.filter((g) => !g.archived), old = state.groups.filter((g) => g.archived);
+  const open = state.groups.filter((g) => !g.archived).sort(tripFirst), old = state.groups.filter((g) => g.archived);
   return (
     <div className="page">
-      <Header title="Your" italic="groups." action={<button className="btn sm dark" onClick={() => go({ name: "groupForm" })}>New group</button>} />
-      {open.length ? <div style={{ borderTop: "1px solid var(--ink)" }}>{open.map((g) => <GroupRow key={g.id} g={g} />)}</div> : <Empty title="No groups yet" text="Make one for a trip, a flat or a project, and everyone in it sees the same expenses." action={<button className="btn primary" onClick={() => go({ name: "groupForm" })}>Make a group</button>} />}
+      <Header title="Your" italic={open.length === 1 ? "group." : "groups."} />
+      {open.length > 0 && <div style={{ borderTop: "1px solid var(--ink)" }}>{open.map((g) => <GroupRow key={g.id} g={g} />)}</div>}
+      <button className="btn wide" style={{ marginTop: 24 }} onClick={() => go({ name: "groupForm" })}><Icon name="plus" size={18} />{open.length ? "Create another group" : "Create a group"}</button>
       {old.length > 0 && <Section title="Archived" dot="black">{old.map((g) => <GroupRow key={g.id} g={g} />)}</Section>}
     </div>
   );

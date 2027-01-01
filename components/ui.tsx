@@ -67,6 +67,14 @@ export function ExpenseRow({ e, showGroup }: { e: Expense; showGroup?: boolean }
     </button>
   );
 }
+/** iPhones only open the keyboard straight after a tap, so hold it open until the amount box is on screen. */
+export function holdKeyboard() {
+  const i = document.createElement("input");
+  i.inputMode = "decimal"; i.setAttribute("aria-hidden", "true"); i.tabIndex = -1;
+  i.style.cssText = "position:fixed;top:40%;left:0;opacity:0;height:0;border:0;font-size:16px";
+  document.body.appendChild(i); i.focus({ preventScroll: true });
+  setTimeout(() => i.remove(), 700);
+}
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {

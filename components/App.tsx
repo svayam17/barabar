@@ -1,6 +1,6 @@
 "use client";
 import { AppProvider, useApp, type View } from "./store";
-import { Icon } from "./ui";
+import { Icon, holdKeyboard } from "./ui";
 import { SoconnLogo } from "./SoconnLogo";
 import Login from "./screens/Login";
 import Home from "./screens/Home";
@@ -45,13 +45,14 @@ function Shell() {
     <button key={t.label} className="nav-item" aria-current={view.name === t.view.name || t.also.includes(view.name) ? "page" : undefined} onClick={() => go(t.view)}><Icon name={t.icon} />{t.label}</button>
   );
   const add: View = view.name === "group" ? { name: "expenseForm", groupId: view.id } : view.name === "person" ? { name: "expenseForm", withPerson: view.id } : { name: "expenseForm" };
+  if (view.name === "expenseForm") return <div className="shell bare"><main><Screen /></main></div>;
   return (
     <div className="shell">
       <main><Screen /></main>
       <footer className="foot"><span>Made by</span><SoconnLogo height={14} /></footer>
       <nav className="nav" aria-label="Main"><div className="nav-in">
         {TABS.slice(0, 2).map(tab)}
-        <button className="nav-add" aria-label="Add expense" onClick={() => go(add)}><Icon name="plus" size={26} /><span>Add expense</span></button>
+        <button className="nav-add" aria-label="Add expense" onClick={() => { holdKeyboard(); go(add); }}><Icon name="plus" size={26} /></button>
         {TABS.slice(2).map(tab)}
       </div></nav>
     </div>

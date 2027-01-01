@@ -1,11 +1,11 @@
 "use client";
-import { useMemo, useState, type ChangeEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { CATEGORIES, CURRENCIES, money, parseMoney, plain } from "@/lib/format";
 import { computeShares } from "@/lib/split";
 import type { Amounts, Category, Currency, Repeat, Split, SplitItem } from "@/lib/types";
 import { useApp } from "../store";
-import { Avatar, Header, Icon, Sheet } from "../ui";
-import { PeoplePicker } from "./GroupForm";
+import { Avatar, Icon, Sheet } from "../ui";
+import { tripFirst } from "./Groups";
 
 type Mode = Split["mode"];
 const MODES: { id: Mode; label: string; hint: string }[] = [
@@ -13,6 +13,10 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "percent", label: "Percent", hint: "Must add up to 100." }, { id: "shares", label: "Shares", hint: "Two shares pay twice as much as one." },
   { id: "adjust", label: "Extras", hint: "Split equally, plus an extra for some people." }, { id: "items", label: "By item", hint: "List what was bought. Tax and tip spread in proportion." },
 ];
+// One tap fills in both the name and the category.
+const QUICK: [string, Category][] = [["Food", "food"], ["Cab", "travel"], ["Fuel", "fuel"], ["Stay", "stay"], ["Drinks", "food"], ["Tickets", "fun"], ["Groceries", "groceries"], ["Shopping", "shopping"]];
+const LAST = "barabar-last-group";
+const lastGroup = () => { try { return localStorage.getItem(LAST); } catch { return null; } };
 interface ItemDraft { name: string; amount: string; people: number[] }
 
 async function shrink(file: File): Promise<string> {
@@ -24,35 +28,41 @@ async function shrink(file: File): Promise<string> {
 }
 
 export default function ExpenseForm({ id, groupId: g0, withPerson }: { id?: string; groupId?: string; withPerson?: number }) {
-  const { state, me, run, go, back, toast, nameOf, firstName } = useApp();
+  const { state, me, run, back, toast, nameOf, firstName, person } = useApp();
+  const everyone = useMemo(() => [me, ...state.people.map((p) => p.id).filter((p) => p !== me)], [state.people, me]);
+  const mineFirst = (ids: number[]) => everyone.filter((p) => ids.includes(p));
+  const open = state.groups.filter((g) => !g.archived).sort(tripFirst);
   const [e] = useState(() => state.expenses.find((x) => x.id === id));
   const sp = e?.split;
-  const [groupId, setGroupId] = useState<string | null>(e ? e.groupId : g0 ?? null);
+  const [groupId, setGroupId] = useState<string | null>(e ? e.groupId : g0 ?? (withPerson ? null : (open.find((g) => g.id === lastGroup()) ?? open[0])?.id ?? null));
   const group = state.groups.find((g) => g.id === groupId);
   const [desc, setDesc] = useState(e?.description ?? ""), [amt, setAmt] = useState(e ? plain(e.amount) : "");
   const [currency, setCurrency] = useState<Currency>(e?.currency ?? group?.currency ?? "INR");
   const [category, setCategory] = useState<Category>(e?.category ?? "other"), [date, setDate] = useState(e?.date ?? state.today);
   const [notes, setNotes] = useState(e?.notes ?? ""), [repeat, setRepeat] = useState<Repeat>(e?.repeat ?? "none");
-  const [pool, setPool] = useState<number[]>(() => e ? [...new Set([...Object.keys(e.payers), ...Object.keys(e.shares), ...(group?.members ?? [])].map(Number))] : group ? group.members : [me, ...(withPerson ? [withPerson] : [])]);
+  // Without a group anyone on the list can be ticked. While editing, people already on it stay even if they left the group.
+  const pool = useMemo(() => group ? mineFirst([...group.members, ...(e ? [...Object.keys(e.payers), ...Object.keys(e.shares)].map(Number) : [])]) : everyone, [group, everyone, e]); // eslint-disable-line
   const [payers, setPayers] = useState<number[]>(e ? Object.keys(e.payers).map(Number) : [me]);
   const [paid, setPaid] = useState<Record<number, string>>(e ? Object.fromEntries(Object.entries(e.payers).map(([k, v]) => [k, plain(v)])) : {});
   const [mode, setMode] = useState<Mode>(sp?.mode ?? "equal");
-  const [inn, setInn] = useState<number[]>(sp && "people" in sp ? sp.people : e ? Object.keys(e.shares).map(Number) : pool);
+  const [inn, setInn] = useState<number[]>(sp && "people" in sp ? sp.people : e ? Object.keys(e.shares).map(Number) : group ? pool : [me, ...(withPerson ? [withPerson] : [])]);
   const [vals, setVals] = useState<Record<number, string>>(() => sp && "values" in sp ? Object.fromEntries(Object.entries(sp.values).map(([k, v]) => [k, sp.mode === "shares" ? String(v) : plain(v)])) : {});
   const [items, setItems] = useState<ItemDraft[]>(sp?.mode === "items" ? sp.items.map((i) => ({ ...i, amount: plain(i.amount) })) : [{ name: "", amount: "", people: [] }]);
   const [receipt, setReceipt] = useState<string | null | undefined>(undefined);
-  const [sheet, setSheet] = useState<"people" | "payer" | number | null>(null), [busy, setBusy] = useState(false), [tried, setTried] = useState(false);
+  const [sheet, setSheet] = useState<"payer" | "split" | null>(null), [busy, setBusy] = useState(false);
+  const [many, setMany] = useState(payers.length > 1), [who, setWho] = useState<number | null>(null), [q, setQ] = useState("");
+  const [more, setMore] = useState(!!e && (!!e.notes || e.hasReceipt || e.repeat !== "none"));
+  const amtRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (!e) amtRef.current?.focus(); }, []); // eslint-disable-line
 
   const total = parseMoney(amt) ?? 0;
   const pickGroup = (v: string) => {
-    const g = state.groups.find((x) => x.id === v), p = g ? g.members : [me];
-    setGroupId(v || null); setPool(p); setInn(p); setPayers([me]); setPaid({}); setVals({}); setItems([{ name: "", amount: "", people: [] }]); if (g) setCurrency(g.currency);
+    const g = state.groups.find((x) => x.id === v);
+    setGroupId(v || null); setInn(g ? g.members : [me]); setPayers([me]); setPaid({}); setMany(false); setMode("equal"); setVals({}); setItems([{ name: "", amount: "", people: [] }]); if (g) setCurrency(g.currency);
+    if (!g) setSheet("split");
   };
-  const togglePool = (i: number) => {
-    if (pool.includes(i)) { setPool(pool.filter((x) => x !== i)); setInn(inn.filter((x) => x !== i)); setPayers(payers.filter((x) => x !== i)); setVals({ ...vals, [i]: "" }); setItems(items.map((t) => ({ ...t, people: t.people.filter((x) => x !== i) }))); }
-    else { setPool([...pool, i]); setInn([...inn, i]); }
-  };
-  const chooseMode = (m: Mode) => { setMode(m); setVals(m === "shares" ? Object.fromEntries(pool.map((p) => [p, "1"])) : {}); };
+  const chooseMode = (m: Mode) => { setMode(m); setVals(m === "shares" ? Object.fromEntries(inn.map((p) => [p, "1"])) : {}); };
+  const openSheet = (s: "payer" | "split") => { setQ(""); setSheet(s); };
 
   const { split, shares, problem } = useMemo(() => {
     const nums = (f: (s: string) => number | null) => { const o: Amounts = {}; for (const p of pool) { const s = (vals[p] ?? "").trim(); if (!s) continue; const n = f(s); if (n === null || Number.isNaN(n)) throw new Error(`Check the number for ${nameOf(p)}.`); if (n) o[p] = n; } return o; };
@@ -68,18 +78,20 @@ export default function ExpenseForm({ id, groupId: g0, withPerson }: { id?: stri
   const itemSum = items.reduce((s, i) => s + (parseMoney(i.amount) ?? 0), 0);
   const paidSum = payers.reduce((s, p) => s + (parseMoney(paid[p] ?? "") ?? 0), 0);
 
-  async function save() {
-    setTried(true);
-    if (!desc.trim()) return toast("Say what it was for.");
-    if (problem || !split) return toast(problem);
-    if (!payers.length) return toast("Choose who paid.");
-    if (payers.length > 1 && paidSum !== total) return toast("What people paid doesn't add up to the total.");
+  async function save(ev?: FormEvent) {
+    ev?.preventDefault();
+    if (busy) return;
+    if (!total) { amtRef.current?.focus(); return toast("Enter an amount."); }
+    if (!desc.trim()) return toast("Say what it was for, or tap one of the suggestions.");
+    if (problem || !split) { openSheet("split"); return toast(problem); }
+    if (!payers.length) { openSheet("payer"); return toast("Choose who paid."); }
+    if (payers.length > 1 && paidSum !== total) { openSheet("payer"); return toast("What people paid doesn't add up to the total."); }
     const p: Amounts = payers.length === 1 ? { [payers[0]]: total } : Object.fromEntries(payers.map((x) => [x, parseMoney(paid[x] ?? "") ?? 0]).filter(([, v]) => v));
-    if (new Set([...Object.keys(p), ...Object.keys(shares)]).size < 2) return toast("Add someone to split this with.");
+    if (new Set([...Object.keys(p), ...Object.keys(shares)]).size < 2) { openSheet("split"); return toast("Add someone to split this with."); }
     setBusy(true);
     const r = await run({ type: "saveExpense", expense: { id: e?.id, version: e?.version, groupId, description: desc.trim(), category, currency, amount: total, date, payers: p, split, notes: notes.trim(), repeat, receipt } });
     setBusy(false);
-    if (r) { toast(e ? "Expense saved" : "Expense added"); e || g0 || withPerson ? back() : go(groupId ? { name: "group", id: groupId } : { name: "home" }, { replace: true }); }
+    if (r) { try { if (!e && groupId) localStorage.setItem(LAST, groupId); } catch { /* private browsing */ } toast(e ? "Expense saved" : "Expense added"); back(); }
   }
   async function onFile(ev: ChangeEvent<HTMLInputElement>) {
     const f = ev.target.files?.[0]; if (!f) return;
@@ -87,57 +99,64 @@ export default function ExpenseForm({ id, groupId: g0, withPerson }: { id?: stri
     ev.target.value = "";
   }
   const hasReceipt = receipt ? true : receipt === undefined && !!e?.hasReceipt;
+  const found = pool.filter((p) => person(p).name.toLowerCase().includes(q.trim().toLowerCase()));
+  const symbol = money(0, currency).replace(/[\d.,\s]/g, "");
+  const all = !!group && inn.length === pool.length;
+  const splitText = mode === "equal" ? (all ? `All ${pool.length}` : inn.length === 1 && inn[0] === me ? "Choose people" : inn.length === 2 ? `${inn.includes(me) ? "You" : firstName(inn[0])} and ${firstName(inn.find((p) => p !== me && (inn.includes(me) || p !== inn[0]))!)}` : `${inn.length} people`) : MODES.find((m) => m.id === mode)!.label;
+  const each = mode === "equal" && total > 0 && inn.length > 1 ? `${money(Math.ceil(total / inn.length), currency)} each` : "";
   return (
     <div className="page">
-      <Header title={e ? "Edit" : "Add an"} italic="expense." back />
-      <div className="stack-lg">
-        <div className="stack">
-          <label className="field"><span>Split with</span><select className="input" value={groupId ?? ""} disabled={!!e} onChange={(x) => pickGroup(x.target.value)}><option value="">Just some people</option>{state.groups.filter((g) => !g.archived || g.id === groupId).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></label>
-          {!groupId && <div className="wrap">{pool.map((p) => <span key={p} className="chip"><Avatar id={p} size={24} />{nameOf(p)}</span>)}<button className="chip" style={{ borderStyle: "dashed" }} onClick={() => setSheet("people")}><Icon name="plus" size={16} />Choose people</button></div>}
-          <label className="field"><span>What for</span><input className="input" maxLength={100} value={desc} placeholder="Dinner" onChange={(x) => setDesc(x.target.value)} /></label>
-          <div className="amount-row">
-            <label className="field"><span>Amount</span><input className="input num" inputMode="decimal" placeholder="0" value={amt} onChange={(x) => setAmt(x.target.value)} /></label>
-            <label className="field"><span>Currency</span><select className="input" value={currency} onChange={(x) => setCurrency(x.target.value as Currency)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label>
-          </div>
+      <form onSubmit={save}>
+        <div className="qa-bar">
+          <button type="button" className="icon-btn" aria-label="Cancel" onClick={back}><Icon name="close" /></button>
+          <select className="qa-group" aria-label="Group" value={groupId ?? ""} disabled={!!e} onChange={(x) => pickGroup(x.target.value)}>{state.groups.filter((g) => !g.archived || g.id === groupId).sort(tripFirst).map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}<option value="">No group</option></select>
         </div>
-        <section><div className="section-head"><h2 className="section-title"><span className="petal red" />Paid by</h2><button className="link" onClick={() => setSheet("payer")}>Change</button></div>
-          {payers.length === 1 ? <div className="item" style={{ border: 0 }}><Avatar id={payers[0]} size={34} /><span className="item-title grow">{nameOf(payers[0])}</span><span className="amount">{money(total, currency)}</span></div> : <>
-            {payers.map((p) => <label key={p} className="item"><Avatar id={p} size={34} /><span className="item-title grow">{nameOf(p)}</span><input className="input mini" inputMode="decimal" placeholder="0" value={paid[p] ?? ""} onChange={(x) => setPaid({ ...paid, [p]: x.target.value })} /></label>)}
-            <p className={`small ${paidSum === total ? "soft" : "owe"}`} style={{ marginTop: 8 }}>{payers.length ? (paidSum === total ? "Adds up." : `${money(Math.abs(total - paidSum), currency)} ${paidSum < total ? "left to account for" : "too much"}`) : "Choose who paid."}</p></>}
-        </section>
-        <section><div className="section-head"><h2 className="section-title"><span className="petal" />Split</h2>{(mode === "equal" || mode === "adjust") && <button className="link" onClick={() => setInn(inn.length === pool.length ? [] : pool)}>{inn.length === pool.length ? "Untick all" : "Tick all"}</button>}</div>
+        <label className="qa-amt"><span aria-hidden="true">{symbol}</span><input ref={amtRef} aria-label="Amount" inputMode="decimal" autoComplete="off" placeholder="0" size={Math.max(1, amt.length)} maxLength={13} value={amt} onChange={(x) => setAmt(x.target.value)} /></label>
+        <input className="qa-what" aria-label="What for" placeholder="What for?" maxLength={100} autoComplete="off" enterKeyHint="done" value={desc} onChange={(x) => setDesc(x.target.value)} />
+        {!e && <div className="scroll-x" style={{ marginTop: 12 }} role="group" aria-label="Suggestions">{QUICK.map(([label, c]) => <button key={label} type="button" className="chip" aria-pressed={desc === label} onClick={() => { setDesc(label); setCategory(c); }}>{label}</button>)}</div>}
+        <div className="split" style={{ marginTop: 16 }}>
+          <button type="button" onClick={() => openSheet("payer")}><span className="what">Paid by</span><b className="ellipsis">{payers.length > 1 ? `${payers.length} people` : payers.length ? (payers[0] === me ? "You" : firstName(payers[0])) : "Choose"}</b></button>
+          <button type="button" onClick={() => openSheet("split")}><span className="what">{each || (mode === "equal" ? "Split equally" : "Split")}</span><b className="ellipsis">{splitText}</b></button>
+        </div>
+        <button className="btn primary wide" style={{ marginTop: 16, minHeight: 56 }} disabled={busy}>{busy ? "Saving" : e ? "Save" : "Add"}</button>
+      </form>
+      {!more ? <button className="link" style={{ width: "100%", justifyContent: "center", marginTop: 8 }} onClick={() => setMore(true)}>{date === state.today ? "Date, photo and more" : `${date.split("-").reverse().join("/")}, photo and more`}</button> : <div className="stack" style={{ marginTop: 24 }}>
+          <div className="two"><label className="field"><span>Date</span><input className="input" type="date" value={date} onChange={(x) => x.target.value && setDate(x.target.value)} /></label><label className="field"><span>Category</span><select className="input" value={category} onChange={(x) => setCategory(x.target.value as Category)}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label></div>
+          <div className="two"><label className="field"><span>Currency</span><select className="input" value={currency} onChange={(x) => setCurrency(x.target.value as Currency)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label><label className="field"><span>Repeats</span><select className="input" value={repeat} onChange={(x) => setRepeat(x.target.value as Repeat)}><option value="none">Doesn't repeat</option><option value="weekly">Every week</option><option value="monthly">Every month</option><option value="yearly">Every year</option></select></label></div>
+          <label className="field"><span>Notes</span><textarea className="input" maxLength={1000} value={notes} onChange={(x) => setNotes(x.target.value)} /></label>
+          <div className="row">{hasReceipt && <img src={receipt || `/api/receipt/${e!.id}?v=${e!.version}`} alt="Receipt" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10 }} />}<label className="btn sm" style={{ position: "relative" }}>{hasReceipt ? "Change receipt" : "Add receipt photo"}<input type="file" accept="image/*" onChange={onFile} style={{ position: "absolute", inset: 0, opacity: 0, width: "100%" }} /></label>{hasReceipt && <button className="link" onClick={() => setReceipt(null)}>Remove</button>}</div>
+      </div>}
+      {sheet === "payer" && <Sheet title="Who paid?" onClose={() => setSheet(null)}>
+        {pool.length > 8 && <input className="input" type="search" placeholder="Search names" aria-label="Search names" value={q} onChange={(x) => setQ(x.target.value)} />}
+        {found.map((p) => { const on = payers.includes(p); return <div key={p} className="item" style={{ minHeight: 56, padding: "8px 0" }}>
+          <button className="row grow" role={many ? "checkbox" : "radio"} aria-checked={on} style={{ minHeight: 42 }} onClick={() => { if (many) setPayers(on ? payers.filter((x) => x !== p) : [...payers, p]); else { setPayers([p]); setSheet(null); } }}><Avatar id={p} size={34} /><span className="item-title grow">{nameOf(p)}</span>{(many || on) && <span className="tick"><Icon name="check" size={16} /></span>}</button>
+          {many && on && payers.length > 1 && <input className="input mini" aria-label={`${nameOf(p)} paid`} inputMode="decimal" placeholder="0" value={paid[p] ?? ""} onChange={(x) => setPaid({ ...paid, [p]: x.target.value })} />}</div>; })}
+        {many ? <>{payers.length > 1 && total > 0 && <p className={`small ${paidSum === total ? "soft" : "owe"}`} style={{ marginTop: 10 }}>{paidSum === total ? "Adds up." : `${money(Math.abs(total - paidSum), currency)} ${paidSum < total ? "left to account for" : "too much"}`}</p>}<button className="btn dark wide" style={{ marginTop: 16 }} onClick={() => setSheet(null)}>Done</button></> : <button className="link" style={{ marginTop: 8 }} onClick={() => setMany(true)}>More than one person paid</button>}
+      </Sheet>}
+      {sheet === "split" && <Sheet title="Split" onClose={() => setSheet(null)}>
           <div className="scroll-x" role="group" aria-label="How to split" style={{ marginTop: 14 }}>{MODES.map((m) => <button key={m.id} className="chip" aria-pressed={mode === m.id} onClick={() => chooseMode(m.id)}>{m.label}</button>)}</div>
           <p className="small soft" style={{ margin: "10px 0 2px" }}>{MODES.find((m) => m.id === mode)!.hint}</p>
-          {mode !== "items" && pool.map((p) => { const ticks = mode === "equal" || mode === "adjust", on = inn.includes(p); return (
+          {(mode === "equal" || mode === "adjust") && <div className="row between"><span className="small soft">{inn.length} of {pool.length} ticked</span><button className="link" onClick={() => setInn(inn.length === pool.length ? [] : pool)}>{inn.length === pool.length ? "Untick all" : "Tick all"}</button></div>}
+          {mode !== "items" && pool.length > 8 && <input className="input" type="search" placeholder="Search names" aria-label="Search names" style={{ marginTop: 8 }} value={q} onChange={(x) => setQ(x.target.value)} />}
+          {mode !== "items" && found.map((p) => { const ticks = mode === "equal" || mode === "adjust", on = inn.includes(p); return (
             <div key={p} className="item" style={{ minHeight: 58, padding: "8px 0" }}>
               {ticks ? <button role="checkbox" aria-checked={on} className="row grow" style={{ minHeight: 42 }} onClick={() => setInn(on ? inn.filter((x) => x !== p) : [...inn, p])}><span className="tick"><Icon name="check" size={16} /></span><span className="item-title grow">{nameOf(p)}</span></button> : <span className="item-title grow">{nameOf(p)}</span>}
-              {mode !== "exact" && <span className="amount small">{money(shares[p] ?? 0, currency)}</span>}
+              {mode !== "exact" && !!shares[p] && <span className="amount small">{money(shares[p] ?? 0, currency)}</span>}
               {mode !== "equal" && (mode !== "adjust" || on) && <input className="input mini" style={mode === "exact" ? undefined : { width: 76 }} aria-label={`${nameOf(p)}, ${mode === "percent" ? "percent" : mode === "shares" ? "shares" : mode === "adjust" ? "extra amount" : "amount"}`} inputMode="decimal" placeholder={mode === "percent" ? "%" : mode === "adjust" ? "+0" : "0"} value={vals[p] ?? ""} onChange={(x) => setVals({ ...vals, [p]: x.target.value })} />}
             </div>); })}
           {mode === "items" && <div className="stack" style={{ marginTop: 10 }}>
             {items.map((it, i) => <div key={i} className="stack" style={{ gap: 8, paddingBottom: 12, borderBottom: "1px solid var(--line)" }}>
               <div className="row" style={{ gap: 8 }}><input className="input grow" aria-label={`Item ${i + 1}`} placeholder="Item" maxLength={60} value={it.name} onChange={(x) => setItems(items.map((t, j) => j === i ? { ...t, name: x.target.value } : t))} /><input className="input num" style={{ width: 100 }} aria-label={`Price of item ${i + 1}`} inputMode="decimal" placeholder="0" value={it.amount} onChange={(x) => setItems(items.map((t, j) => j === i ? { ...t, amount: x.target.value } : t))} /><button className="icon-btn" style={{ minWidth: 36, justifyContent: "center" }} aria-label={`Remove item ${i + 1}`} onClick={() => setItems(items.filter((_, j) => j !== i))}><Icon name="close" size={18} /></button></div>
-              <button className="link" style={{ minHeight: 32 }} onClick={() => setSheet(i)}>{it.people.length ? it.people.map((p) => p === me ? "You" : firstName(p)).join(", ") : "Who had this?"}</button></div>)}
+              <button className="link" style={{ minHeight: 32 }} aria-expanded={who === i} onClick={() => setWho(who === i ? null : i)}>{it.people.length ? it.people.map((p) => p === me ? "You" : firstName(p)).join(", ") : "Who had this?"}</button>
+              {who === i && <div className="wrap">{pool.map((p) => <button key={p} className="chip" aria-pressed={it.people.includes(p)} onClick={() => setItems(items.map((t, j) => j === i ? { ...t, people: t.people.includes(p) ? t.people.filter((x) => x !== p) : [...t.people, p] } : t))}>{p === me ? "You" : firstName(p)}</button>)}</div>}</div>)}
             <button className="btn sm" style={{ justifySelf: "start" }} onClick={() => setItems([...items, { name: "", amount: "", people: [] }])}>Add item</button>
             {total > itemSum && itemSum > 0 && <p className="small soft">{money(total - itemSum, currency)} of tax, tip and other charges spreads in proportion.</p>}
             {Object.entries(shares).map(([p, v]) => <div key={p} className="row between"><span>{nameOf(+p)}</span><span className="amount">{money(v, currency)}</span></div>)}
           </div>}
           {mode === "exact" && total > 0 && <p className={`small ${sum === total ? "soft" : "owe"}`} style={{ marginTop: 10 }}>{sum === total ? "Adds up." : `${money(Math.abs(total - sum), currency)} ${sum < total ? "left to assign" : "too much"}`}</p>}
           {mode === "percent" && <p className={`small ${sum === 10000 ? "soft" : "owe"}`} style={{ marginTop: 10 }}>{sum / 100}% of 100%</p>}
-          {tried && problem && <p className="error" role="alert" style={{ marginTop: 10 }}>{problem}</p>}
-        </section>
-        <section className="stack"><div className="section-head"><h2 className="section-title"><span className="petal yellow" />Details</h2></div>
-          <div className="two"><label className="field"><span>Category</span><select className="input" value={category} onChange={(x) => setCategory(x.target.value as Category)}>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
-          <label className="field"><span>Date</span><input className="input" type="date" value={date} onChange={(x) => x.target.value && setDate(x.target.value)} /></label></div>
-          <label className="field"><span>Repeats</span><select className="input" value={repeat} onChange={(x) => setRepeat(x.target.value as Repeat)}><option value="none">Doesn't repeat</option><option value="weekly">Every week</option><option value="monthly">Every month</option><option value="yearly">Every year</option></select></label>
-          <label className="field"><span>Notes</span><textarea className="input" maxLength={1000} value={notes} onChange={(x) => setNotes(x.target.value)} /></label>
-          <div className="row">{hasReceipt && <img src={receipt || `/api/receipt/${e!.id}?v=${e!.version}`} alt="Receipt" style={{ width: 64, height: 64, objectFit: "cover", borderRadius: 10 }} />}<label className="btn sm" style={{ position: "relative" }}>{hasReceipt ? "Change receipt" : "Add receipt photo"}<input type="file" accept="image/*" onChange={onFile} style={{ position: "absolute", inset: 0, opacity: 0, width: "100%" }} /></label>{hasReceipt && <button className="link" onClick={() => setReceipt(null)}>Remove</button>}</div>
-        </section>
-        <button className="btn primary wide" disabled={busy} onClick={save}>{busy ? "Saving" : e ? "Save expense" : "Add expense"}</button>
-      </div>
-      {sheet === "people" && <Sheet title="Split with" onClose={() => setSheet(null)}><PeoplePicker ids={state.people.map((p) => p.id)} picked={pool} onToggle={togglePool} /><button className="btn dark wide" style={{ marginTop: 16 }} onClick={() => setSheet(null)}>Done</button></Sheet>}
-      {sheet === "payer" && <Sheet title="Who paid?" onClose={() => setSheet(null)}><p className="soft small">Tick more than one if people chipped in.</p><PeoplePicker ids={pool} picked={payers} onToggle={(i) => setPayers(payers.includes(i) ? payers.filter((x) => x !== i) : [...payers, i])} /><button className="btn dark wide" style={{ marginTop: 16 }} onClick={() => setSheet(null)}>Done</button></Sheet>}
-      {typeof sheet === "number" && items[sheet] && <Sheet title={items[sheet].name || "Who had this?"} onClose={() => setSheet(null)}><PeoplePicker ids={pool} picked={items[sheet].people} onToggle={(p) => setItems(items.map((t, j) => j === sheet ? { ...t, people: t.people.includes(p) ? t.people.filter((x) => x !== p) : [...t.people, p] } : t))} /><button className="btn dark wide" style={{ marginTop: 16 }} onClick={() => setSheet(null)}>Done</button></Sheet>}
+        <div style={{ position: "sticky", bottom: "calc(-24px - env(safe-area-inset-bottom))", background: "var(--paper)", padding: "12px 0 calc(24px + env(safe-area-inset-bottom))", marginBottom: "calc(-24px - env(safe-area-inset-bottom))" }}><button className="btn dark wide" onClick={() => setSheet(null)}>Done</button></div>
+      </Sheet>}
     </div>
   );
 }
