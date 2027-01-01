@@ -49,6 +49,7 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
   const [view, setView] = useState<View>({ name: "home" });
   const [msg, setMsg] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const outNow = useRef(false); outNow.current = out;
   const loaded = useRef(false); // once it has loaded, a hiccup in the database never throws anyone out
   const seq = useRef(0);
   // The screens visited, and which one this is. Back inside the app then never leaves it by mistake.
@@ -77,7 +78,8 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
     };
     trail.current = { list: [location.hash], at: 0, going: false };
     onHash(); refresh();
-    const onShow = () => { if (document.visibilityState === "visible") refresh(); };
+    // Not while signing in: coming back from another app to paste a UPI ID mustn't skip that step.
+    const onShow = () => { if (document.visibilityState === "visible" && !outNow.current) refresh(); };
     const poll = setInterval(onShow, 20000);
     window.addEventListener("hashchange", onHash);
     document.addEventListener("visibilitychange", onShow);

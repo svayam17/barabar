@@ -3,17 +3,18 @@ import { useMemo, useState } from "react";
 import { allDebts, type ContextDebt } from "@/lib/split";
 import { CURRENCIES, money, parseMoney, plain } from "@/lib/format";
 import type { Currency } from "@/lib/types";
+import PayTo from "../PayTo";
 import { useApp, useSendKey } from "../store";
 import { Avatar, Empty, Header, Money, Section, Sheet } from "../ui";
 
 interface Props { groupId?: string; person?: number; from?: number; to?: number; amount?: number; currency?: Currency }
 export default function Settle(p: Props) {
-  const { state, me, nameOf, firstName, go, back } = useApp();
+  const { state, me, nameOf, firstName, person, go, back } = useApp();
   const debts = useMemo(() => allDebts(state.expenses, state.groups).filter((d) => (p.groupId ? d.groupId === p.groupId : d.from === me || d.to === me) && (!p.person || d.from === p.person || d.to === p.person)), [state, me, p.groupId, p.person]);
   const [manual, setManual] = useState(false);
   if ((p.from && p.to) || manual) return <Pay key={`${p.from}-${p.to}-${p.amount}`} {...p} onCancel={manual ? () => setManual(false) : back} />;
   const mine = debts.filter((d) => d.from === me || d.to === me), rest = debts.filter((d) => d.from !== me && d.to !== me);
-  const row = (d: ContextDebt, i: number) => <button key={i} className="item" onClick={() => go({ name: "settle", from: d.from, to: d.to, amount: d.amount, currency: d.currency, groupId: d.groupId ?? undefined })}><Avatar id={d.from === me ? d.to : d.from} size={38} /><span className="grow"><span className="item-title" style={{ display: "block" }}>{d.from === me ? `You owe ${nameOf(d.to)}` : d.to === me ? `${nameOf(d.from)} owes you` : `${nameOf(d.from)} owes ${firstName(d.to)}`}</span><span className="item-sub">{state.groups.find((g) => g.id === d.groupId)?.name ?? "No group"}</span></span><Money amount={d.amount} currency={d.currency} tone={d.from === me ? "owe" : d.to === me ? "owed" : undefined} /></button>;
+  const row = (d: ContextDebt, i: number) => <button key={i} className="item" onClick={() => go({ name: "settle", from: d.from, to: d.to, amount: d.amount, currency: d.currency, groupId: d.groupId ?? undefined })}><Avatar id={d.from === me ? d.to : d.from} size={38} /><span className="grow"><span className="item-title" style={{ display: "block" }}>{d.from === me ? `You owe ${nameOf(d.to)}` : d.to === me ? `${nameOf(d.from)} owes you` : `${nameOf(d.from)} owes ${firstName(d.to)}`}</span><span className="item-sub">{state.groups.find((g) => g.id === d.groupId)?.name ?? "No group"}</span>{d.from === me && d.currency === "INR" && person(d.to).upi && <span className="item-sub" style={{ display: "block", overflowWrap: "anywhere" }}>{person(d.to).upi}</span>}</span><Money amount={d.amount} currency={d.currency} tone={d.from === me ? "owe" : d.to === me ? "owed" : undefined} /></button>;
   return <div className="page"><Header title="Settle" italic="up." back />
     {!debts.length && <Empty title="All even" text="There's nothing to settle right now." />}
     {mine.length > 0 && <Section title="With you" dot="red">{mine.map(row)}</Section>}
@@ -29,7 +30,6 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
   const [date, setDate] = useState(state.today), [notes, setNotes] = useState(""), [busy, setBusy] = useState(false), [twice, setTwice] = useState("");
   const send = useSendKey();
   const value = parseMoney(amt) ?? 0, upi = who(to).upi;
-  const upiLink = from === me && currency === "INR" && upi && value > 0 ? `upi://pay?${new URLSearchParams({ pa: upi, pn: who(to).name, am: (value / 100).toFixed(2), cu: "INR", tn: "Splitright" }).toString().replace(/\+/g, "%20").replace("%40", "@")}` : null;
   async function save(sure = false) {
     if (busy) return;
     if (!value) return toast("Enter an amount above zero.");
@@ -49,7 +49,7 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
       {amount && value > 0 && value !== amount ? <p className="small soft">The full amount is {money(amount, currency)}.</p> : null}
       <div className="two"><label className="field"><span>Date</span><input className="input" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label><label className="field"><span>Note</span><input className="input" maxLength={200} value={notes} onChange={(e) => setNotes(e.target.value)} /></label></div>
       <div className="stack">
-        {upiLink && <><a className="btn dark wide" href={upiLink}>Pay {firstName(to)} by UPI</a><p className="small soft">Opens your UPI app. Come back and record it once the money has gone.</p></>}
+{from === me && currency === "INR" && upi && <PayTo name={who(to).name} upi={upi} amount={value} busy={busy} onPaid={() => save()} />}
         {from === me && currency === "INR" && !upi && <p className="small soft">{firstName(to)} hasn't added a UPI ID, so pay them your usual way.</p>}
         <button className="btn primary wide" disabled={busy} onClick={() => save()}>Record payment</button>
       </div>

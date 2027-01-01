@@ -21,7 +21,8 @@ h1, h2, h3 { font-weight: 400; }
 .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Paper on sky. Made for phones; on anything wider it stays a phone-width column. */
-html, body { height: 100%; } body { overscroll-behavior: none; }
+html, body { height: 100%; transition: background-color .28s; }
+.tint { position: fixed; left: 0; right: 0; height: 5px; z-index: 30; pointer-events: none; transition: background-color .28s; } body { overscroll-behavior: none; }
 .stage { --dock: calc(92px + env(safe-area-inset-bottom)); position: fixed; inset: 0; max-width: 480px; margin: 0 auto; overflow: hidden; color: #fff; background: linear-gradient(#1042c6, #1a50d6 55%, #2a63e0); }
 .stage.full { --dock: 0px; }
 .paper { position: absolute; inset: 0 0 var(--dock); z-index: 2; background: var(--paper); color: var(--ink); border-radius: 0 0 34px 34px; overflow: hidden auto; overscroll-behavior: contain; will-change: transform; transition: transform .52s cubic-bezier(.22, 1.12, .36, 1), filter .3s ease-out, bottom .36s cubic-bezier(.22, 1, .36, 1), border-radius .36s; }
@@ -148,10 +149,18 @@ input[type="date"].input { appearance: none; -webkit-appearance: none; } input[t
 .qa-chips .chip { justify-content: center; padding: 0 2px; min-height: 52px; border-radius: 14px; font-size: clamp(13px, 3.9vw, 16px); font-weight: 500; } .qa-chips.three .chip { min-height: 46px; }
 .record .chip { border: 0; background: rgba(255,255,255,.15); color: #fff; transition: background .15s, color .15s, transform .12s; } .record .chip[aria-pressed="true"] { background: #fff; color: var(--ink); } .record .chip:active { transform: scale(.95); }
 .record .split > button { min-height: 78px; } .record .split > :last-child { background: var(--paper); color: var(--ink); } .record .split > :last-child:focus-visible { outline-color: var(--ink); } .record .split > button b { font-size: 19px; }
-.record .go { width: 100%; min-height: 62px; border-radius: 31px; border: 0; background: #fff; color: var(--ink); font-size: 19px; transition: background .2s, color .2s, transform .12s; } .record .go[aria-disabled="true"] { background: rgba(255,255,255,.2); color: rgba(255,255,255,.75); } .record .go:active { transform: scale(.98); }
+.record .go { width: 100%; min-height: 62px; border-radius: 31px; border: 0; background: #fff; color: var(--ink); font-size: 19px; transition: background .2s, color .2s, transform .12s; } .record .go[data-faded="true"] { background: rgba(255,255,255,.2); color: rgba(255,255,255,.75); } .record .go:active { transform: scale(.98); }
 .record.tight form { gap: 8px; padding-bottom: 8px; } .record.tight .say { gap: 2px; } .record.tight .say-hint { min-height: 24px; font-size: 14px; line-height: 1.2; } .record.tight .qa-chips { gap: 6px; } .record.tight .qa-chips .chip { min-height: 36px; border-radius: 11px; }
 .record.tight .split > button { min-height: 52px; padding: 5px 18px; } .record.tight .split > button b { font-size: 17px; } .record.tight .go { min-height: 50px; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-width: 350px) { .input { padding-left: 10px; padding-right: 10px; } select.input { padding-right: 28px; } }
 .say-line.long { overflow: hidden; justify-content: flex-end; } .say-line.long input { text-align: right; }
 h1:focus { outline: 0; }
+/* An expense in a list, with room at the edge for its own small menu */
+.line { position: relative; } .line > .item { padding-right: 26px; }
+.line-more { position: absolute; right: -12px; top: 0; bottom: 0; width: 44px; display: grid; place-items: center; color: var(--soft); } .line-more svg { transform: rotate(90deg); }
+.line .item-title { overflow-wrap: anywhere; }
+/* What was written about the expense: a few lines in the list, all of it inside */
+.item-note { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; white-space: pre-line; overflow-wrap: anywhere; font-size: 15px; line-height: 1.35; margin: 2px 0 3px; }
+.upi { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: #fff; } .upi b { font-weight: 600; overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
+.upi-app { color: var(--ink); text-decoration: none; font-size: 17px; font-weight: 500; min-height: 56px; }

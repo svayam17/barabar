@@ -4,6 +4,7 @@ import { useState } from "react";
 import type { Currency, PersonId } from "@/lib/types";
 import { allDebts } from "@/lib/split";
 import { money } from "@/lib/format";
+import { UpiId } from "../PayTo";
 import { useApp, useSendKey } from "../store";
 import { Avatar, Empty, ExpenseRow, Header, Money, Section, Sheet } from "../ui";
 
@@ -48,6 +49,7 @@ export default function PersonView({ id }: { id: PersonId }) {
           <p key={c}>{v > 0 ? `${first} owes you ` : `You owe ${first} `}<Money amount={v} currency={c} tone="auto" /></p>
         )) : <p className="soft">{debts.length ? "The amounts below cancel out." : `You and ${first} are settled up.`}</p>}
       </div>
+      {id !== me && person(id).upi && <div style={{ marginTop: 16 }}><UpiId id={person(id).upi!} /></div>}
       {id !== me && (
         <div className="wrap" style={{ marginTop: 18 }}>
           {debts.length > 0

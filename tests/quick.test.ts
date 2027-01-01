@@ -90,10 +90,11 @@ test("who paid", () => {
 
 test("categories", () => {
   const want: Record<string, string[]> = {
-    food: ["chai", "Maggi point", "dhaba", "momos", "thali", "swiggy", "Zomato order", "beer", "hotel dinner", "dinner at hotel", "train food", "drinks"],
+    drinks: ["tea", "chai", "Coffee", "cofee", "cutting chai", "beer", "2 beers", "old monk", "juice", "water bottles", "cold drinks", "drinks", "lassi", "tea at dhaba", "coffee at hotel"],
+    food: ["tea and snacks", "restaurent", "biryani", "dinner with drinks at hotel", "Maggi point", "dhaba", "momos", "thali", "swiggy", "Zomato order", "hotel dinner", "dinner at hotel", "train food"],
     groceries: ["blinkit", "Zepto", "dmart", "Groceries", "milk", "eggs", "A2 milk"],
     travel: ["auto", "ola", "Uber to airport", "rapido", "tempo", "Volvo", "train tickets", "flight", "FASTag", "toll", "bike rent", "cab"],
-    fuel: ["petrol", "diesel", "petrol for cab"], stay: ["hotel", "hostel", "airbnb", "OYO", "camp", "villa", "tents"], rent: ["rent", "flat rent"],
+    fuel: ["petrl", "petrol", "diesel", "petrol for cab"], stay: ["hotel", "hostel", "airbnb", "OYO", "camp", "villa", "tents"], rent: ["rent", "flat rent"],
     bills: ["wifi", "Wi-Fi", "recharge", "electricity", "electricity bill"],
     fun: ["paragliding", "ski", "skiing", "snow bike", "Snow bikes", "rohtang", "trek", "movie", "tickets", "entry", "movie tickets", "entry fee at temple"],
     shopping: ["woollens", "jacket", "gloves", "jackets"], health: ["medicine", "medicines", "pharmacy"], gifts: ["gift for mom", "birthday gift"], work: ["office supplies"],

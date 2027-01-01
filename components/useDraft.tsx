@@ -16,7 +16,7 @@ const MODES: { id: Mode; label: string; hint: string }[] = [
   { id: "adjust", label: "Extras", hint: "Split equally, plus an extra for some people." }, { id: "items", label: "By item", hint: "List what was bought. Tax and tip spread in proportion." },
 ];
 // One tap fills in both the name and the category.
-export const QUICK: [string, Category][] = [["Food", "food"], ["Cab", "travel"], ["Fuel", "fuel"], ["Stay", "stay"], ["Drinks", "food"], ["Tickets", "fun"], ["Groceries", "groceries"], ["Shopping", "shopping"]];
+export const QUICK: [string, Category][] = [["Food", "food"], ["Travel", "travel"], ["Fuel", "fuel"], ["Stay", "stay"], ["Drinks", "drinks"], ["Tickets", "fun"], ["Groceries", "groceries"], ["Shopping", "shopping"]];
 const LAST = "splitright-last-group";
 const lastGroup = () => { try { return localStorage.getItem(LAST); } catch { return null; } };
 interface ItemDraft { name: string; amount: string; people: number[] }
@@ -61,7 +61,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const [payersSet, setPayersSet] = useState<number[]>(e ? Object.keys(e.payers).map(Number) : [me]);
   const [paid, setPaid] = useState<Record<number, string>>(e ? Object.fromEntries(Object.entries(e.payers).map(([k, v]) => [k, plain(v)])) : {});
   const [mode, setMode] = useState<Mode>(sp?.mode ?? "equal");
-  const [innSet, setInnSet] = useState<number[] | null>(sp && "people" in sp ? sp.people : e ? Object.keys(e.shares).map(Number) : null); // null: everyone in the group, whoever that is now
+  const [innSet, setInnSet] = useState<number[] | null>(sp && "people" in sp ? sp.people : e ? Object.keys(e.shares).map(Number) : null); // null: nobody chosen yet
   const [vals, setVals] = useState<Record<number, string>>(() => sp && "values" in sp ? Object.fromEntries(Object.entries(sp.values).map(([k, v]) => [k, sp.mode === "shares" ? String(v) : plain(v)])) : {});
   const [items, setItems] = useState<ItemDraft[]>(sp?.mode === "items" ? sp.items.map((i) => ({ ...i, amount: plain(i.amount) })) : [{ name: "", amount: "", people: [] }]);
   const [receipt, setReceipt] = useState<string | null | undefined>(undefined);
@@ -73,7 +73,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const quick = useMemo(() => (e ? null : parseQuick(line, { me, pool: names })), [e, line, me, names]);
   const [handPaid, setHandPaid] = useState(!!e), [handSplit, setHandSplit] = useState(!!e);
   const payers = !handPaid && quick?.payer ? [quick.payer] : payersSet;
-  const inn = useMemo(() => (!handSplit && quick?.people) || innSet || (group ? pool : [me, ...(withPerson ? [withPerson] : [])]), [handSplit, quick, innSet, group, pool, me, withPerson]);
+  const inn = useMemo(() => (!handSplit && quick?.people) || innSet || (withPerson && !group ? [me, withPerson] : []), [handSplit, quick, innSet, group, me, withPerson]);
   const currency: Currency = currencySet ?? quick?.currency ?? group?.currency ?? "INR";
   const setPayers = (v: number[]) => { setHandPaid(true); setPayersSet(v); };
   const setInn = (v: number[]) => { setHandSplit(true); setInnSet(v); };
@@ -83,7 +83,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const total = quick ? quick.amount ?? 0 : parseMoney(amt) ?? 0;
   const pickGroup = (v: string) => {
     const g = state.groups.find((x) => x.id === v);
-    setGroupId(v || null); setInnSet(g ? null : [me]); setHandSplit(false); setPayersSet([me]); setHandPaid(false); setPaid({}); setMany(false); setMode("equal"); setVals({}); setItems([{ name: "", amount: "", people: [] }]); setCurrency(null);
+    setGroupId(v || null); setInnSet(null); setHandSplit(false); setPayersSet([me]); setHandPaid(false); setPaid({}); setMany(false); setMode("equal"); setVals({}); setItems([{ name: "", amount: "", people: [] }]); setCurrency(null);
     if (!g) setSheet("split");
   };
   const chooseMode = (m: Mode) => { if (m === mode) return; setMode(m); setInn(inn); setVals(m === "shares" ? Object.fromEntries(inn.map((p) => [p, "1"])) : {}); };
@@ -103,11 +103,13 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const itemSum = items.reduce((s, i) => s + (parseMoney(i.amount) ?? 0), 0);
   const paidSum = payers.reduce((s, p) => s + (parseMoney(paid[p] ?? "") ?? 0), 0);
 
+  const nobody = (mode === "equal" || mode === "adjust") && !inn.length; // has to be chosen every time
   /** Checks the draft. Opens whatever needs fixing and returns null if it isn't ready. */
   function build(): ExpenseInput | null {
     const stop = (t: string, s?: "payer" | "split") => { if (s) openSheet(s); toast(t); return null; };
     if (!total) return stop("Enter an amount.");
     if (!desc.trim()) return stop("Say what it was for.");
+    if (nobody) return stop("Choose who to split this with.", "split");
     if (problem || !split) return stop(problem, "split");
     if (!payers.length) return stop("Choose who paid.", "payer");
     if (quick?.several && !handPaid) { setMany(true); return stop("Tick everyone who paid and type how much each.", "payer"); }
@@ -126,7 +128,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const found = pool.filter((p) => person(p).name.toLowerCase().includes(q.trim().toLowerCase()));
   const symbol = money(0, currency).replace(/[\d.,\s]/g, "");
   const all = !!group && inn.length === pool.length;
-  const splitText = mode === "equal" ? (all ? `All ${pool.length}` : inn.length === 0 || (inn.length === 1 && inn[0] === me) ? "Choose people" : inn.length === 1 ? `Only ${firstName(inn[0])}` : inn.length === 2 ? `${inn.includes(me) ? "You" : firstName(inn[0])} and ${firstName(inn.find((p) => p !== me && (inn.includes(me) || p !== inn[0]))!)}` : `${inn.length} people`) : MODES.find((m) => m.id === mode)!.label;
+  const splitText = mode === "equal" ? (all ? `All ${pool.length}` : inn.length === 0 ? "Choose people" : inn.length === 1 ? (inn[0] === me ? "Only you" : `Only ${firstName(inn[0])}`) : inn.length === 2 ? `${inn.includes(me) ? "You" : firstName(inn[0])} and ${firstName(inn.find((p) => p !== me && (inn.includes(me) || p !== inn[0]))!)}` : `${inn.length} people`) : MODES.find((m) => m.id === mode)!.label;
   const each = mode === "equal" && total > 0 && inn.length > 1 ? `${money(Math.ceil(total / inn.length), currency)} each` : "";
 
   const details = <>
@@ -170,5 +172,5 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
       </Sheet>}
   </>;
   const payerText = payers.length > 1 ? `${payers.length} people` : payers.length ? (payers[0] === me ? "You" : firstName(payers[0])) : "Choose";
-  return { e, line, setLine, quick, desc, setDesc, amt, setAmt, category, setCategory, currency, total, groupId, pickGroup, openGroups: open, payerText, splitText, each, openSheet, openMore: () => setSheet("more"), closeSheet: () => setSheet(null), details, sheets, build };
+  return { e, line, setLine, quick, desc, setDesc, amt, setAmt, category, setCategory, currency, total, groupId, pickGroup, openGroups: open, payerText, splitText, nobody, each, openSheet, openMore: () => setSheet("more"), closeSheet: () => setSheet(null), details, sheets, build };
 }

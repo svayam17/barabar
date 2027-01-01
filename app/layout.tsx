@@ -13,7 +13,7 @@ export const metadata: Metadata = {
   title: "Splitright", description: "Split expenses and settle up.", robots: { index: false, follow: false },
   appleWebApp: { capable: true, title: "Splitright", statusBarStyle: "default" },
 };
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#1042c6" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#f3f3f1" };
 export default function Layout({ children }: { children: React.ReactNode }) {
   return <html lang="en-IN" className={`${sans.variable} ${mono.variable} ${serif.variable}`}><body>{children}</body></html>;
 }

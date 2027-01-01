@@ -4,6 +4,7 @@ import type { Currency, Expense, PersonId } from "@/lib/types";
 import { money, shortDate } from "@/lib/format";
 import { useApp } from "./store";
 import { Menu, MenuItem, MenuRule } from "./motion";
+import { RowActions } from "./DeleteSheet";
 
 const PATHS: Record<string, string> = {
   swap: "M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4", up: "M12 20V4M5.5 10.5 12 4l6.5 6.5", next: "M9 5l7 7-7 7", dots: "M5 12h.01M12 12h.01M19 12h.01", person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM4.5 20.5c.6-4 3.600-6 7.500-6s6.900 2 7.500 6",
@@ -54,15 +55,21 @@ export function ExpenseRow({ e, showGroup, showDate = true }: { e: Expense; show
   const to = Number(Object.keys(e.shares)[0]), pay = e.kind === "settlement";
   const sub = [pay ? "Settled up" : `${payers.length > 1 ? `${payers.length} people` : short(payers[0])} paid ${money(e.amount, e.currency)}`,
     showDate && dayLabel(e.date, state.today), showGroup && state.groups.find((g) => g.id === e.groupId)?.name].filter(Boolean).join(", ");
+  const title = pay ? `${short(payers[0])} paid ${to === me ? "you" : firstName(to)}` : e.description;
+  const [more, setMore] = useState(false);
   return (
+    <div className="line">
     <button className="item" onClick={() => go({ name: "expense", id: e.id })}>
-      <span className="grow"><span className="item-title ellipsis" style={{ display: "block" }}>{pay ? `${short(payers[0])} paid ${to === me ? "you" : firstName(to)}` : e.description}</span><span className="item-sub ellipsis" style={{ display: "block" }}>{sub}</span></span>
+      <span className="grow"><span className="item-title" style={{ display: "block" }}>{title}</span>{e.notes && <span className="item-note">{e.notes}</span>}<span className="item-sub" style={{ display: "block" }}>{sub}</span></span>
       <span className="right">
         {pay ? <Money amount={e.amount} currency={e.currency} />
           : net === 0 ? <span className="small soft">{e.shares[me] || e.payers[me] ? "even" : "not you"}</span>
           : <><Money amount={net} currency={e.currency} tone="auto" /><span className="small soft" style={{ display: "block" }}>{net > 0 ? "you lent" : "you owe"}</span></>}
       </span>
     </button>
+      {e.createdBy === me && !e.deleted && <button className="line-more" aria-label={`Edit or delete ${title}`} onClick={() => setMore(true)}><Icon name="dots" size={22} /></button>}
+      {more && <RowActions e={e} title={title} onClose={() => setMore(false)} />}
+    </div>
   );
 }
 /** iPhones only open the keyboard during a tap, so focus the add screen's line right away, before it has slid into view. */

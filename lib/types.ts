@@ -6,7 +6,7 @@ export const TRIP_GROUP = "24000000-0000-4000-8000-000000000001";
 export type Repeat = "none" | "weekly" | "monthly" | "yearly";
 export type Currency = "INR" | "USD" | "EUR" | "GBP" | "AED" | "SGD" | "THB";
 export type Category =
-  | "food" | "groceries" | "travel" | "fuel" | "stay" | "rent" | "bills"
+  | "food" | "drinks" | "groceries" | "travel" | "fuel" | "stay" | "rent" | "bills"
   | "fun" | "shopping" | "health" | "gifts" | "work" | "other";
 
 export type Split =

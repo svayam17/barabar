@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { money } from "@/lib/format";
+import { DeleteSheet } from "../DeleteSheet";
 import { useApp } from "../store";
 import { Sheet } from "../motion";
 import { Icon } from "../ui";
@@ -9,7 +10,7 @@ import { useDraft } from "../useDraft";
 /** Editing rises over the expense as one sheet of plain rows. */
 export default function ExpenseEdit({ id }: { id: string }) {
   const { state, back, run, toast } = useApp();
-  const d = useDraft({ id }), [busy, setBusy] = useState(false);
+  const d = useDraft({ id }), [busy, setBusy] = useState(false), [ask, setAsk] = useState(false);
   const here = useRef(true);
   useEffect(() => { here.current = true; return () => { here.current = false; }; }, []);
   async function save() {
@@ -33,8 +34,9 @@ export default function ExpenseEdit({ id }: { id: string }) {
         <button onClick={() => d.openSheet("split")}><span>Split</span><b>{d.splitText}{d.each ? `, ${d.each}` : ""}</b><Icon name="next" size={16} /></button>
         {group && <div><span>Group</span><b>{group.name}</b></div>}
       </div>
-      <div className="stack" style={{ marginTop: 20 }}>{d.details}</div>
+      <div className="stack" style={{ marginTop: 20 }}>{d.details}<button className="btn danger wide" onClick={() => setAsk(true)}>Delete expense</button></div>
     </Sheet>
     {d.sheets}
+    {ask && <DeleteSheet e={d.e} onClose={() => setAsk(false)} onDone={back} />}
   </>;
 }

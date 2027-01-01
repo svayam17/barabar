@@ -37,8 +37,8 @@ const DOCKED = new Set(["home", "groups", "group", "people", "person", "activity
 function Shell() {
   const { view } = useApp();
   // Adding and editing happen around whatever screen you were on, so keep showing it.
-  const last = useRef<View>({ name: "home" });
-  const base: View = view.name !== "expenseForm" ? view : view.id && last.current.name === "home" ? { name: "expense", id: view.id } : last.current;
+  const last = useRef<View | null>(null);
+  const base: View = view.name !== "expenseForm" ? view : last.current ?? (view.id ? { name: "expense", id: view.id } : { name: "home" });
   useEffect(() => { last.current = base; });
   return <>
     <Stage base={base} dock={DOCKED.has(base.name)}><Screen view={base} /><footer className="foot"><span>Made by</span><SoconnLogo height={14} /></footer></Stage>

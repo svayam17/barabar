@@ -6,6 +6,7 @@ import { useApp, useSendKey, type View } from "./store";
 import { Icon, holdKeyboard } from "./ui";
 import { Ring } from "./motion";
 import Record from "./Record";
+import { PAPER, SKY, SKY_LOW, Tint } from "./Tint";
 
 const PULL = 72; // how far to pull before letting go opens the add screen
 
@@ -92,7 +93,8 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
     return () => clearTimeout(t);
   }, [open]); // eslint-disable-line
 
-  return (
+  return (<>
+    <Tint top={open ? SKY : PAPER} bottom={open || dock ? SKY_LOW : PAPER} />
     <div className={`stage${open ? " open" : ""}${dock ? "" : " full"}`}>
       <span className="drift a" aria-hidden="true" /><span className="drift b" aria-hidden="true" /><span className="drift c" aria-hidden="true" /><span className="drift d" aria-hidden="true" />
       <Record key={`${nonce}|${JSON.stringify(add)}`} open={open} {...add} onSave={save} />
@@ -103,5 +105,5 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
       <span className="unseen" role="status">{note?.done ? note.text : ""}</span>
       <div className="paper" ref={paper} inert={open} onScroll={(e) => spots.current.set(where, e.currentTarget.scrollTop)}><main className="screen" key={where}>{children}</main></div>
     </div>
-  );
+  </>);
 }

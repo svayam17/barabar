@@ -16,7 +16,7 @@ export function parseMoney(s: string): number | null {
 }
 export const plain = (minor: number) => (minor % 100 ? (minor / 100).toFixed(2) : String(minor / 100));
 export const CATEGORIES: { id: Category; label: string }[] = [
-  { id: "food", label: "Food and drink" }, { id: "groceries", label: "Groceries" }, { id: "travel", label: "Travel" },
+  { id: "food", label: "Food" }, { id: "drinks", label: "Drinks" }, { id: "groceries", label: "Groceries" }, { id: "travel", label: "Travel" },
   { id: "fuel", label: "Fuel" }, { id: "stay", label: "Stay" }, { id: "rent", label: "Rent" }, { id: "bills", label: "Bills" },
   { id: "fun", label: "Fun" }, { id: "shopping", label: "Shopping" }, { id: "health", label: "Health" },
   { id: "gifts", label: "Gifts" }, { id: "work", label: "Work" }, { id: "other", label: "Other" },
