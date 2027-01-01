@@ -1,7 +1,8 @@
 "use client";
-import { useMemo, useState, type FormEvent } from "react";
+import { useLayoutEffect, useMemo, useState, type FormEvent } from "react";
 import type { Currency } from "@/lib/types";
 import { allDebts } from "@/lib/split";
+import { glide, remember } from "../glide";
 import { useApp } from "../store";
 import { Invite } from "../Invite";
 import { Avatar, Empty, Header, Icon, Money } from "../ui";
@@ -23,6 +24,7 @@ export default function People() {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
 
+  useLayoutEffect(glide);
   const balances = useMemo(() => {
     const m = new Map<number, Map<Currency, number>>();
     for (const d of allDebts(state.expenses, state.groups)) {
@@ -45,14 +47,14 @@ export default function People() {
       <div className="stack">
         {state.space.code && <Invite group={state.space.name} code={state.space.code} />}
         {state.space.canAdd && (adding ? <form className="row" onSubmit={add}><input className="input grow" autoFocus maxLength={40} aria-label="New person's name" placeholder="Their name" value={name} onChange={(e) => setName(e.target.value)} /><button className="btn dark" disabled={busy || !name.trim()}>Add</button></form> : <button className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add a person</button>)}
-        <input className="input" type="search" aria-label="Search people" placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} />
+        <input className="input" type="search" aria-label="Search people" placeholder="Search people" value={q} onChange={(e) => { remember(); setQ(e.target.value); }} />
         <div className="wrap" role="group" aria-label="Filter by balance">
-          {FILTERS.map((f) => <button key={f.id} className="chip" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}
+          {FILTERS.map((f) => <button key={f.id} className="chip" aria-pressed={filter === f.id} onClick={() => { remember(); setFilter(f.id); }}>{f.label}</button>)}
         </div>
       </div>
       <div style={{ marginTop: 16, borderTop: "1px solid var(--line-strong)" }}>
         {rows.map(({ p, open }) => (
-          <button key={p.id} className="item" onClick={() => go(p.id === me ? { name: "you" } : { name: "person", id: p.id })}>
+          <button key={p.id} data-row={`p${p.id}`} className="item" onClick={() => go(p.id === me ? { name: "you" } : { name: "person", id: p.id })}>
             <Avatar id={p.id} />
             <span className="grow">
               <span className="item-title ellipsis" style={{ display: "block" }}>{p.name}</span>

@@ -1,8 +1,9 @@
 "use client";
 import { BASE } from "@/lib/base";
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { story } from "@/lib/story";
 import type { Action, Activity, Currency, PersonId, Person, State } from "@/lib/types";
+import { glide, remember } from "./glide";
 import { centre, petals } from "./petals";
 import { Avatar } from "./ui";
 
@@ -46,6 +47,11 @@ export function useSendKey() {
 const arrivals = new Map<string, number>();
 export const justArrived = (id: string) => Date.now() - (arrivals.get(id) ?? 0) < 5000;
 
+// The last thing this phone showed, so the app opens with it at once and then catches up. Signing out removes it.
+const KEPT = "splitright-kept-1";
+const kept = (): State | null => { try { const s = JSON.parse(localStorage.getItem(KEPT) ?? "null"); return s?.print && s.me && Array.isArray(s.expenses) ? s : null; } catch { return null; } };
+const keep = (s: State | null) => { try { if (s) localStorage.setItem(KEPT, JSON.stringify(s)); else localStorage.removeItem(KEPT); } catch { /* private browsing, or full */ } };
+
 // How long to wait before asking "anything new?" again: often while the app is being used, less once it just lies there.
 const pace = (idle: number) => (idle < 120_000 ? 3000 : idle < 600_000 ? 8000 : 30_000);
 
@@ -79,7 +85,9 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
   /** Puts a newer state on screen and says what other people did. */
   const take = useCallback((next: State) => {
     const old = now.current;
+    if (old) remember(true);
     now.current = next; setState(next);
+    setTimeout(() => { if (now.current === next) keep(next); }, 400); // out of the way of the animation
     if (!old || old.me !== next.me) return;
     const had = new Set(old.expenses.map((e) => e.id)), t = Date.now();
     for (const e of next.expenses) if (!had.has(e.id)) arrivals.set(e.id, t);
@@ -98,7 +106,7 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
     try {
       const r = await fetch(`${BASE}/api/state${now.current ? `?have=${now.current.print}` : ""}`, { cache: "no-store" });
       if (n !== seq.current) return; // a newer refresh is on its way
-      if (r.status === 401 || (r.status === 503 && !loaded.current)) { now.current = null; setState(null); setOut(true); return; }
+      if (r.status === 401 || (r.status === 503 && !loaded.current)) { now.current = null; keep(null); setState(null); setOut(true); return; }
       if (!r.ok) throw new Error();
       const j = await r.json();
       if (n !== seq.current) return;
@@ -120,7 +128,10 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
       setCameBack(older); setSwiped(!went && Date.now() - edge < 1500); edge = 0; setView(readView());
     };
     trail.current = { list: [location.hash], at: 0, going: false };
-    onHash(); refresh();
+    onHash();
+    const last = now.current ?? kept();
+    if (last && !now.current) { now.current = last; loaded.current = true; setState(last); }
+    refresh();
     // Not while signing in: coming back from another app to paste a UPI ID mustn't skip that step.
     let touched = Date.now(), asked = Date.now(), wait: ReturnType<typeof setTimeout>, gone = false;
     const plan = () => { clearTimeout(wait); if (!gone) wait = setTimeout(look, pace(Date.now() - touched)); };
@@ -142,6 +153,8 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
       document.removeEventListener("visibilitychange", onShow); };
   }, [refresh]);
 
+  useLayoutEffect(glide, [state]);
+
   const go = useCallback((v: View, opts?: { replace?: boolean }) => {
     const h = hashOf(v), t = trail.current;
     if (h === location.hash) return;
@@ -159,7 +172,7 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
       const r = await fetch(BASE + "/api/do", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(a) });
       const j = await r.json().catch(() => ({}));
       if (!r.ok && j.confirm && onConfirm) { onConfirm(j.error); return null; }
-      if (!r.ok) { toast(j.error ?? "That didn't save. Try again."); if (r.status === 401) setOut(true); if (r.status === 409) refresh(); return null; }
+      if (!r.ok) { toast(j.error ?? "That didn't save. Try again."); if (r.status === 401) { now.current = null; keep(null); setOut(true); } if (r.status === 409) refresh(); return null; }
       if (until > Date.now()) await new Promise((ok) => setTimeout(ok, until - Date.now()));
       await refresh();
       return j as { ok: true; id?: string };
@@ -170,7 +183,7 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
     const r = await fetch(BASE + "/api/session", { method: "DELETE" }).catch(() => null);
     if (!r?.ok) return toast("You're still signed in. Check your internet and try again.");
     seq.current++; // drops any refresh already on its way
-    loaded.current = false; now.current = null; setNews(null); location.replace("#/home"); setState(null); setOut(true);
+    loaded.current = false; now.current = null; keep(null); setNews(null); location.replace("#/home"); setState(null); setOut(true);
   }, [toast]);
 
   const app = useMemo<App | null>(() => {
@@ -187,7 +200,7 @@ export function AppProvider({ children, loading, signedOut }: { children: ReactN
     : <>{loading}</>;
   return <Ctx.Provider value={app}>{children}
     {msg && <div className="toast island" role="status" key={msg}><span>{msg}</span></div>}
-    {news && !msg && <button className="toast island news" role="status" key={news.key} onClick={() => { setNews(null); if (view.name !== "expenseForm") go(news.to); }}><Avatar id={news.by} size={30} /><span>{news.text}</span></button>}
+    {news && !msg && view.name !== "expenseForm" && <button className="toast island news" role="status" key={news.key} onClick={() => { setNews(null); go(news.to); }}><Avatar id={news.by} size={30} /><span>{news.text}</span></button>}
     {cheered && <div className="cheer" role="status" key={cheered.key}><svg width="76" height="76" viewBox="0 0 76 76" fill="none" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><circle cx="38" cy="38" r="34" pathLength="100" /><path d="M24 39.500l9.500 9.500L53 28.500" pathLength="100" /></svg><b>{cheered.title}</b><span>{cheered.text}</span></div>}
   </Ctx.Provider>;
 }

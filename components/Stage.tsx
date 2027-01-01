@@ -81,12 +81,24 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
     return () => { el.removeEventListener("touchstart", start); el.removeEventListener("touchmove", move); el.removeEventListener("touchend", end); el.removeEventListener("touchcancel", end); };
   }, [dock]);
 
+  function fly() {
+    const line = document.querySelector<HTMLElement>("#record .m-typed"), to = dockRef.current;
+    if (!line || !to || !line.animate || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const a = line.getBoundingClientRect(), copy = document.createElement("span"), look = getComputedStyle(line);
+    copy.textContent = line.textContent; copy.setAttribute("aria-hidden", "true");
+    copy.style.cssText = `position:fixed;z-index:62;left:${a.left}px;top:${a.top}px;white-space:pre;pointer-events:none;color:#fff;font-family:${look.fontFamily};font-size:${look.fontSize};font-weight:${look.fontWeight};line-height:${look.lineHeight};letter-spacing:${look.letterSpacing};will-change:transform`;
+    document.body.append(copy);
+    const y = innerHeight - 46 - (a.top + a.height / 2), x = innerWidth / 2 - (a.left + a.width / 2);
+    copy.animate([{ transform: "none", opacity: 1 }, { transform: `translate(${x * 0.4}px,-16px) scale(1.04)`, opacity: 1, offset: 0.22, easing: "cubic-bezier(.5,0,.3,1)" }, { transform: `translate(${x}px,${y}px) scale(.24)`, opacity: 0.2 }], { duration: 560, fill: "forwards" });
+    setTimeout(() => copy.remove(), 560);
+  }
   const send = useSendKey();
   async function save(expense: ExpenseInput) {
     if (saving.current) return;
     saving.current = true;
     clearTimeout(timer.current);
     setHeld(add);
+    fly();
     setNote({ done: false, text: `${money(expense.amount, expense.currency)} for ${expense.description}` });
     const settled = new Promise((ok) => setTimeout(ok, 520)); // let the paper land before anything else moves
     back();
@@ -117,7 +129,7 @@ export default function Stage({ base, dock, children }: { base: View; dock: bool
   return (<>
     <Tint top={open ? SKY : PAPER} bottom={open || dock ? SKY_LOW : PAPER} />
     <div className={`stage${open ? " open" : ""}${dock ? "" : " full"}`} onScroll={(e) => { if (e.target === e.currentTarget) e.currentTarget.scrollTop = 0; }}>
-      <span className="drift a" aria-hidden="true" /><span className="drift b" aria-hidden="true" /><span className="drift c" aria-hidden="true" /><span className="drift d" aria-hidden="true" />
+      <span className="drift a" aria-hidden="true" /><span className="drift b" aria-hidden="true" /><span className="drift c" aria-hidden="true" /><span className="drift d" aria-hidden="true" /><span className="drift e" aria-hidden="true" /><span className="drift f" aria-hidden="true" />
       <Record key={`${nonce}|${JSON.stringify(add)}`} open={open} {...add} onSave={save} />
       <button ref={dockRef} className="dock" onClick={lift} aria-label="Add expense" inert={open || !dock}>
         {note ? <span className="dock-in" key="note"><Ring done={note.done} /><span className="ellipsis">{note.text}</span></span>

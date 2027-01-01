@@ -1,9 +1,10 @@
 "use client";
 import { BASE } from "@/lib/base";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useLayoutEffect } from "react";
 import { allDebts, netsOf } from "@/lib/split";
 import { CATEGORIES, categoryLabel, money } from "@/lib/format";
 import type { Currency } from "@/lib/types";
+import { glide, remember } from "../glide";
 import { useApp } from "../store";
 import { Roll } from "../motion";
 import { Avatar, Big, Empty, ExpenseRow, dayLabel, Header, Money, Section } from "../ui";
@@ -16,6 +17,7 @@ export default function GroupView({ id }: { id: string }) {
   const { state, me, go, nameOf, firstName, run, toast, cameBack } = useApp();
   const was = cameBack ? kept.get(id) : undefined;
   const [tab, setTab] = useState<Tab>(was?.tab ?? "expenses"), [moved, setMoved] = useState(false);
+  useLayoutEffect(glide);
   const [q, setQ] = useState(was?.q ?? ""), [cat, setCat] = useState(was?.cat ?? "");
   const [whole, setWhole] = useState(was?.whole ?? false); // false: only what you paid for or share
   useEffect(() => { kept.set(id, { tab, q, cat, whole }); }, [id, tab, q, cat, whole]);
@@ -44,8 +46,8 @@ export default function GroupView({ id }: { id: string }) {
       <div className="wrap" role="group" aria-label="View" style={{ marginTop: 20 }}>{(["expenses", "balances", "totals"] as const).map((t) => <button key={t} className="chip" aria-pressed={tab === t} onClick={() => { setTab(t); setMoved(true); }}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
       <div key={tab} className={moved ? "swap" : undefined}>
       {tab === "expenses" && <>
-        {list.length > 0 && <div className="seg" data-right={whole} role="group" aria-label="Which expenses"><button aria-pressed={!whole} onClick={() => setWhole(false)}>Your expenses <span className="num">{yours.length}</span></button><button aria-pressed={whole} onClick={() => setWhole(true)}>All expenses <span className="num">{list.length}</span></button></div>}
-        {list.length > 4 && <div className="two" style={{ marginTop: 16 }}><input className="input" type="search" placeholder="Search" aria-label="Search expenses" value={q} onChange={(e) => setQ(e.target.value)} /><select className="input" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>}
+        {list.length > 0 && <div className="seg" data-right={whole} role="group" aria-label="Which expenses"><button aria-pressed={!whole} onClick={() => { remember(); setWhole(false); }}>Your expenses <span className="num">{yours.length}</span></button><button aria-pressed={whole} onClick={() => { remember(); setWhole(true); }}>All expenses <span className="num">{list.length}</span></button></div>}
+        {list.length > 4 && <div className="two" style={{ marginTop: 16 }}><input className="input" type="search" placeholder="Search" aria-label="Search expenses" value={q} onChange={(e) => { remember(); setQ(e.target.value); }} /><select className="input" aria-label="Category" value={cat} onChange={(e) => { remember(); setCat(e.target.value); }}><option value="">All categories</option>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>}
         {!list.length && <Empty title="No expenses yet" text="Swipe up to add the first one. Everyone in the group sees it." />}
         {list.length > 0 && !shown.length && (!whole && !q && !cat ? <Empty title="None of these include you" text="You're not part of any expense here yet." action={<button className="btn" onClick={() => setWhole(true)}>See all expenses</button>} /> : <Empty title="Nothing matches" text="Try another word or category." action={whole ? undefined : <button className="btn" onClick={() => setWhole(true)}>Look in all expenses</button>} />)}
         {[...new Set(shown.map((e) => e.date))].map((day) => { const list = shown.filter((e) => e.date === day), spent = list.filter((e) => e.kind === "expense" && e.currency === g.currency).reduce((t, e) => t + e.amount, 0);

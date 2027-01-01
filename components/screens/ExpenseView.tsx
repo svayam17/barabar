@@ -4,6 +4,8 @@ import { useState, type FormEvent } from "react";
 import { categoryLabel, longDate, money, viaLabel } from "@/lib/format";
 import { DeleteSheet } from "../DeleteSheet";
 import { useApp } from "../store";
+import { Mark } from "../Mark";
+import { Roll } from "../motion";
 import { Avatar, Header, Money, Section, Sheet } from "../ui";
 
 const MODE = { equal: "Split equally", exact: "Split by amounts", percent: "Split by percent", shares: "Split by shares", adjust: "Split equally with extras", items: "Split by item" };
@@ -21,7 +23,7 @@ export default function ExpenseView({ id }: { id: string }) {
     <div className="page">
       <Header title={pay ? `${nameOf(payers[0][0])} paid ${shares[0][0] === me ? "you" : firstName(shares[0][0])}` : e.description} back />
       {e.deleted && <div className="note bad row between" style={{ marginBottom: 16 }}>This was deleted.<button className="btn sm" onClick={async () => { if (await run({ type: "restoreExpense", id })) toast("Restored"); }}>Restore</button></div>}
-      <p style={{ fontSize: 34, letterSpacing: "-0.02em" }}><Money amount={e.amount} currency={e.currency} /></p>
+      <div className="row" style={{ gap: 14 }}>{!pay && <span className="mark-tile"><Mark c={e.category} size={26} /></span>}<p style={{ fontSize: 34, letterSpacing: "-0.02em" }}><Roll className="amount" value={money(e.amount, e.currency)} /></p></div>
       <p className="soft" style={{ marginTop: 6 }}>{longDate(e.date)}{pay ? "" : `, ${categoryLabel(e.category).toLowerCase()}`}</p>
       {g && <button className="link" onClick={() => go({ name: "group", id: g.id })}>{g.name}</button>}
       {e.repeat !== "none" && <p className="soft">{REPEAT[e.repeat]}</p>}

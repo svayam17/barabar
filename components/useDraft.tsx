@@ -35,6 +35,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const everyone = useMemo(() => [me, ...state.people.map((p) => p.id).filter((p) => p !== me)], [state.people, me]);
   const mineFirst = (ids: number[]) => everyone.filter((p) => ids.includes(p));
   const open = state.groups.filter((g) => !g.archived).sort(tripFirst);
+  const [inARow, setRun] = useState(false);
   const [e] = useState(() => state.expenses.find((x) => x.id === id));
   const sp = e?.split;
   const [line, setLine] = useState("");
@@ -151,11 +152,11 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
       {sheet === "split" && <Sheet title="Split" onClose={() => setSheet(null)}>
           <div className="qa-chips three" role="group" aria-label="How to split">{MODES.map((m) => <button key={m.id} className="chip" aria-pressed={mode === m.id} onClick={() => chooseMode(m.id)}>{m.label}</button>)}</div>
           <p className="small soft" style={{ margin: "10px 0 2px" }}>{MODES.find((m) => m.id === mode)!.hint}</p>
-          {(mode === "equal" || mode === "adjust") && <div className="row between"><span className="small soft">{inn.length} of {pool.length} ticked</span><button className="link" onClick={() => setInn(inn.length === pool.length ? [] : pool)}>{inn.length === pool.length ? "Untick all" : "Tick all"}</button></div>}
+          {(mode === "equal" || mode === "adjust") && <div className="row between"><span className="small soft">{inn.length} of {pool.length} ticked</span><button className="link" onClick={() => { setRun(true); setInn(inn.length === pool.length ? [] : pool); }}>{inn.length === pool.length ? "Untick all" : "Tick all"}</button></div>}
           {mode !== "items" && pool.length > 8 && <input className="input" type="search" placeholder="Search names" aria-label="Search names" style={{ marginTop: 8 }} value={q} onChange={(x) => setQ(x.target.value)} />}
-          {mode !== "items" && found.map((p) => { const ticks = mode === "equal" || mode === "adjust", on = inn.includes(p); return (
+          {mode !== "items" && found.map((p, i) => { const ticks = mode === "equal" || mode === "adjust", on = inn.includes(p); return (
             <div key={p} className="item" style={{ minHeight: 58, padding: "8px 0" }}>
-              {ticks ? <button role="checkbox" aria-checked={on} className="row grow" style={{ minHeight: 42 }} onClick={() => setInn(on ? inn.filter((x) => x !== p) : [...inn, p])}><span className="tick"><Icon name="check" size={16} /></span><span className="item-title grow">{nameOf(p)}</span></button> : <span className="item-title grow">{nameOf(p)}</span>}
+              {ticks ? <button role="checkbox" aria-checked={on} className="row grow" style={{ minHeight: 42 }} onClick={() => { setRun(false); setInn(on ? inn.filter((x) => x !== p) : [...inn, p]); }}><span className="tick" style={inARow ? { animationDelay: `${Math.min(i, 12) * 35}ms` } : undefined}><Icon name="check" size={16} /></span><span className="item-title grow">{nameOf(p)}</span></button> : <span className="item-title grow">{nameOf(p)}</span>}
               {mode !== "exact" && !!shares[p] && <span className="amount small">{money(shares[p] ?? 0, currency)}</span>}
               {mode !== "equal" && (mode !== "adjust" || on) && <input className="input mini" style={mode === "exact" ? undefined : { width: 76 }} aria-label={`${nameOf(p)}, ${mode === "percent" ? "percent" : mode === "shares" ? "shares" : mode === "adjust" ? "extra amount" : "amount"}`} inputMode="decimal" placeholder={mode === "percent" ? "%" : mode === "adjust" ? "+0" : "0"} value={vals[p] ?? ""} onChange={(x) => setVals({ ...vals, [p]: x.target.value })} />}
             </div>); })}

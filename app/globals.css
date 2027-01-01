@@ -22,7 +22,7 @@ h1, h2, h3 { font-weight: 400; }
 
 /* Paper on sky. Made for phones; on anything wider it stays a phone-width column. */
 html, body { height: 100%; transition: background-color .28s; }
-.tint { position: fixed; left: 0; right: 0; height: 5px; z-index: 70; /* above the dimming behind pop-ups, or the status bar stays grey */ pointer-events: none; transition: background-color .28s; } body { overscroll-behavior: none; }
+.tint { position: fixed; left: 0; right: 0; height: 14px; z-index: 70; /* above the dimming behind pop-ups, or the status bar stays grey */ pointer-events: none; } body { overscroll-behavior: none; }
 .stage { --dock: calc(92px + env(safe-area-inset-bottom)); position: fixed; inset: 0; max-width: 480px; margin: 0 auto; overflow: hidden; overflow: clip; /* clip can never be scrolled, not even by focus */ color: #fff; background: linear-gradient(#1042c6, #1a50d6 55%, #2a63e0); }
 .stage.full { --dock: 0px; }
 .paper { position: absolute; inset: 0 0 var(--dock); z-index: 2; background: var(--paper); color: var(--ink); border-radius: 0 0 34px 34px; overflow: hidden auto; overscroll-behavior: contain; will-change: transform; transition: transform .52s cubic-bezier(.22, 1.12, .36, 1), filter .3s ease-out, bottom .36s cubic-bezier(.22, 1, .36, 1), border-radius .36s; }
@@ -220,8 +220,8 @@ h1:focus { outline: 0; }
 .leaving { position: absolute; left: 0; width: 100%; overflow: hidden; pointer-events: none; background: var(--paper); } .leaving *, .leaving *::before { animation: none !important; transition: none !important; }
 .leaving.push { z-index: 0; animation: push-out .58s var(--smooth) forwards; } .leaving.pop { z-index: 2; animation: pop-out .58s var(--smooth) forwards; }
 .screen.push::before, .leaving.pop::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: 26px; background: linear-gradient(to left, rgba(17,17,17,.13), transparent); pointer-events: none; }
-@keyframes push-in { from { transform: translate3d(100%, 0, 0); } } @keyframes push-out { to { transform: translate3d(-28%, 0, 0); filter: brightness(.9); } }
-@keyframes pop-in { from { transform: translate3d(-28%, 0, 0); filter: brightness(.9); } } @keyframes pop-out { to { transform: translate3d(104%, 0, 0); } }
+@keyframes push-in { from { transform: translate3d(100%, 0, 0); } } @keyframes push-out { to { transform: translate3d(-28%, 0, 0); } }
+@keyframes pop-in { from { transform: translate3d(-28%, 0, 0); } } @keyframes pop-out { to { transform: translate3d(104%, 0, 0); } }
 /* the big title shrinks into a frosted bar as you scroll */
 .paper .head { display: contents; } .paper .head .title { padding-bottom: 20px; }
 .paper .head-bar { position: sticky; top: 0; z-index: 20; margin: 0 calc(var(--gut) * -1); padding: calc(10px + env(safe-area-inset-top)) var(--gut) 6px; }
@@ -230,13 +230,13 @@ h1:focus { outline: 0; }
 .mini { flex: 1; min-width: 0; padding: 0 6px; text-align: center; font: 400 20px/1.2 var(--serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: 0; transform: translateY(9px); transition: opacity .2s, transform .42s var(--spring); }
 [data-scrolled] .mini { opacity: 1; transform: none; }
 /* a sheet rises and the screen behind steps back */
-.paper { transform-origin: 50% 0; } .stage:not(.open) .paper { transition: transform .6s var(--spring), filter .3s ease-out, bottom .5s var(--smooth), border-radius .36s; }
+.paper { transform-origin: 50% 0; box-shadow: 0 -30px 0 var(--paper); /* covers the gap when it lands with a bounce */ } .stage:not(.open) .paper { transition: transform .6s var(--spring), filter .3s ease-out, bottom .5s var(--smooth), border-radius .36s; }
 .sheet-up .stage:not(.open) .paper { transform: scale(.94); border-radius: 0 0 40px 40px; }
 .sheet-up .stage.open .record form { transform: scale(.94); } .record form { transition: transform .6s var(--spring); transform-origin: 50% 20%; }
 /* menus grow out of the button */
 .seg::before { transition: transform .5s var(--spring); } .btn, .chip, .icon-btn, .line-more, .item { transition: transform .42s var(--spring), background-color .16s, color .16s; }
 .btn:active, .chip:active, .icon-btn:active, .line-more:active, .item:active { transition-duration: .09s; transition-timing-function: ease-out; }
-.swap { animation: swap .42s var(--smooth); } @keyframes swap { from { opacity: 0; transform: scale(.975); filter: blur(4px); } }
+.swap { animation: swap .42s var(--smooth); } @keyframes swap { from { opacity: 0; transform: translate3d(0, 12px, 0) scale(.98); } }
 /* messages open out of a small pill at the top, like the Dynamic Island */
 .toast.island { animation: island .68s var(--spring) backwards; border: 0; border-radius: 26px; padding: 13px 20px; display: flex; align-items: center; gap: 11px; text-align: left; font-family: inherit; line-height: 1.3; box-shadow: 0 12px 34px rgba(17,17,17,.26); }
 .toast.island > * { animation: island-in .34s .16s ease-out backwards; } .toast.news { z-index: 61; padding: 9px 20px 9px 10px; } .toast.news:active { transform: translateX(-50%) scale(.96); }
@@ -247,4 +247,43 @@ h1:focus { outline: 0; }
 .cheer circle { stroke: var(--blue); stroke-width: 4.5; stroke-dasharray: 100 100; transform: rotate(-90deg); transform-origin: 50% 50%; animation: ring-in .5s .1s ease-out backwards; } .cheer path { stroke: var(--blue); stroke-width: 5.5; stroke-dasharray: 100 120; animation: ring-in .32s .46s cubic-bezier(.3, .7, .3, 1) backwards; }
 @keyframes cheer { from { opacity: 0; transform: translate(-50%, -50%) scale(.5); } } @keyframes cheer-out { to { opacity: 0; transform: translate(-50%, -50%) scale(.92); } } @keyframes ring-in { from { stroke-dashoffset: 102; opacity: 0; } 1% { opacity: 1; } }
 .banner { padding: 13px 16px; border-radius: 14px; background: #e3eafc; font-size: 15px; }
+
+/* ---- more life ----
+   Everything from here moves only "transform" and "opacity": the phone's graphics chip does it, and scrolling and typing stay instant. */
+/* the line being typed never gets cut: one short example, and sizes that follow the keyboard */
+.say-hint { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; column-gap: 8px; } .record:not(.tight) .say-hint { display: block; } .record:not(.tight) .say-hint .mark { vertical-align: -5px; margin-right: 8px; }
+.record.tight .say-hint { min-height: 24px; flex-wrap: nowrap; white-space: nowrap; font-size: clamp(13px, 3.9vw, 15px); }
+.say-try { display: inline-block; animation: turn .5s var(--spring) backwards; } @keyframes turn { from { opacity: 0; transform: translateY(11px) rotateX(-50deg); } }
+.record .split > button b { font-size: clamp(14px, 4.5vw, 19px); } .record.tight .split > button b { font-size: clamp(14px, 4.5vw, 17px); } @media (max-width: 350px) { .record .split > button { padding-left: 14px; padding-right: 10px; } }
+.record.tiny form { gap: 6px; } .record.tiny .qa-chips { gap: 5px; } .record.tiny .qa-chips .chip { min-height: 31px; } .record.tiny .split > button { min-height: 46px; } .record.tiny .go { min-height: 44px; } .record.tiny .via button { min-height: 27px; }
+/* category drawings draw themselves */
+.mark path { stroke-dasharray: 1 1; animation: sketch .7s .06s ease-out backwards; } @keyframes sketch { from { stroke-dashoffset: 1; } }
+.mark-tile { width: 54px; height: 54px; border-radius: 17px; display: grid; place-items: center; background: var(--blue); color: #fff; flex: none; animation: drop-in .62s .1s var(--bounce) backwards; } @keyframes drop-in { from { transform: scale(0) rotate(-35deg); } }
+/* a new screen's parts trail in just behind it */
+.screen.push .title { animation: trail .74s var(--spring) backwards; } .screen.push .title em { animation: trail .86s var(--spring) backwards; }
+.screen.push :is(.line, .section > .item, .page > div > .item):nth-child(-n+9) { animation: trail calc(.66s + var(--late, 0) * .05s) var(--smooth) backwards; }
+.screen.push :nth-child(2) { --late: 1; } .screen.push :nth-child(3) { --late: 2; } .screen.push :nth-child(4) { --late: 3; } .screen.push :nth-child(5) { --late: 4; } .screen.push :nth-child(6) { --late: 5; } .screen.push :nth-child(7) { --late: 6; } .screen.push :nth-child(n+8) { --late: 7; }
+@keyframes trail { from { transform: translate3d(54px, 0, 0); } }
+.screen.push .section > .line.fresh.fresh.fresh { animation: settle .5s var(--spring) backwards; }
+.screen:not(.push, .pop) :is(.title, .total) { animation: settle .55s var(--spring) backwards; } .wordmark { display: inline-block; animation: settle .6s var(--spring) backwards; }
+.total + .btn, .total ~ .btn.pill { animation: pop .45s .12s var(--bounce) backwards; }
+/* pop-ups: the contents follow the sheet up */
+.m-scroll > * { animation: follow .62s var(--spring) backwards; } .m-scroll > :nth-child(2) { animation-delay: .03s; } .m-scroll > :nth-child(3) { animation-delay: .06s; } .m-scroll > :nth-child(4) { animation-delay: .09s; } .m-scroll > :nth-child(n+5) { animation-delay: .12s; }
+@keyframes follow { from { transform: translate3d(0, 30px, 0); } } .m-leaving *, .m-leaving *::after, .m-leaving *::before { animation: none !important; }
+.upi-app .upi-mark { animation: drop-in .5s var(--bounce) backwards; } .upi-app:nth-child(1) .upi-mark { animation-delay: .1s; } .upi-app:nth-child(2) .upi-mark { animation-delay: .15s; } .upi-app:nth-child(3) .upi-mark { animation-delay: .2s; } .upi-app:nth-child(4) .upi-mark { animation-delay: .25s; } .upi-app:nth-child(5) .upi-mark { animation-delay: .3s; } .upi-app:nth-child(6) .upi-mark { animation-delay: .35s; } .upi-app:nth-child(n+7) .upi-mark { animation-delay: .4s; }
+/* small answers to a tap */
+.icon-btn svg, .link { transition: transform .45s var(--bounce); } [aria-haspopup="menu"][aria-expanded="true"] svg { transform: rotate(90deg); } [data-back]:active svg { transform: translateX(-6px); } [aria-label="Close"]:active svg, [aria-label="Cancel"]:active svg { transform: rotate(90deg); } .link:active { transform: scale(.94); }
+.item .avatar { transition: transform .42s var(--bounce); } .right { transition: transform .42s var(--spring); } button.item:active .right { transform: translateX(-5px); }
+.qa-group { transition: transform .42s var(--bounce); } .qa-pick:active .qa-group { transform: scale(.95); }
+/* the Add button catches the light the moment it's ready */
+.record .go { position: relative; overflow: hidden; } .record .go::after { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 38%; background: linear-gradient(100deg, transparent, rgba(47,85,255,.2), transparent); transform: translateX(-120%); pointer-events: none; }
+.record .go:not([data-faded="true"])::after { animation: sheen .85s .22s ease-in-out; } @keyframes sheen { to { transform: translateX(390%); } }
+.drift.e { left: 14%; top: 31%; background: #9cc0f5; transform: translateY(70px) scale(0); } .drift.f { left: 82%; top: 29%; background: #9cc0f5; transform: translateY(70px) scale(0); } .stage.open .drift.e { transform: rotate(40deg) scale(.55); transition-delay: .12s; } .stage.open .drift.f { transform: rotate(-50deg) scale(.7); transition-delay: .2s; }
+/* messages fold back into the pill they came from */
+.toast.island { animation: island .68s var(--spring) backwards, island-out .28s 2.2s ease-in forwards; } .toast.news { animation: island .68s var(--spring) backwards, island-out .28s 4.7s ease-in forwards; }
+@keyframes island-out { to { opacity: 0; transform: translate(-50%, -22px) scale(.4, .6); } }
+/* empty places and the first screen */
+.empty > *, .quiet > * { animation: settle .5s var(--spring) backwards; } .empty > :nth-child(2), .quiet > :nth-child(2) { animation-delay: .07s; } .empty > :nth-child(3) { animation-delay: .14s; }
+.sky :is(.field, .item, .btn) { animation: settle .5s var(--spring) backwards; } .sky .item:nth-child(2) { animation-delay: .03s; } .sky .item:nth-child(3) { animation-delay: .06s; } .sky .item:nth-child(4) { animation-delay: .09s; } .sky .item:nth-child(n+5) { animation-delay: .12s; }
+.banner { animation: pop .5s var(--bounce) backwards; }
 @media (prefers-reduced-motion: reduce) { .leaving { display: none; } *, *::before, *::after { animation: none !important; transition: none !important; } .line.fresh::before { display: none; } }

@@ -8,6 +8,13 @@ export function Tint({ top, bottom }: { top: string; bottom: string }) {
   useLayoutEffect(() => {
     document.documentElement.style.backgroundColor = top; document.body.style.backgroundColor = top;
     document.querySelectorAll('meta[name="theme-color"]').forEach((m) => m.setAttribute("content", top));
+    // Some iPhones only look again when a new tag appears. The first one in the page wins.
+    const fresh = document.createElement("meta");
+    fresh.name = "theme-color"; fresh.content = top;
+    document.head.prepend(fresh);
+    return () => fresh.remove();
   }, [top]);
-  return <><div className="tint" aria-hidden="true" style={{ top: 0, backgroundColor: top }} /><div className="tint" aria-hidden="true" style={{ bottom: 0, backgroundColor: bottom }} /></>;
+  // Safari skips strips 10px tall or less and then keeps the colour it had, so these are 14px with 9 of them off the screen.
+  // A new key per colour makes a new element, because Safari may also hold on to the colour of one it has seen.
+  return <><div key={`t${top}`} className="tint" aria-hidden="true" style={{ top: -9, backgroundColor: top }} /><div key={`b${bottom}`} className="tint" aria-hidden="true" style={{ bottom: -9, backgroundColor: bottom }} /></>;
 }

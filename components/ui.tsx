@@ -1,9 +1,9 @@
 "use client";
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Currency, Expense, PersonId } from "@/lib/types";
 import { money, shortDate, viaLabel } from "@/lib/format";
 import { justArrived, useApp } from "./store";
-import { Menu, MenuItem, MenuRule } from "./motion";
+import { Menu, MenuItem, MenuRule, Roll } from "./motion";
 import { RowActions } from "./DeleteSheet";
 
 const PATHS: Record<string, string> = {
@@ -29,12 +29,16 @@ export function Money({ amount, currency = "INR", tone }: { amount: number; curr
   return <span className={`amount ${t}`}>{money(Math.abs(amount), currency)}</span>;
 }
 /** A large amount in a half-width box, smaller when it is long. */
-export const Big = ({ children }: { children: string }) => <span className="big" data-long={children.length > 10}>{children}</span>;
+export function Big({ children }: { children: string }) {
+  const [up, setUp] = useState(false); // starts at zeros and rolls up to the amount
+  useEffect(() => { const t = requestAnimationFrame(() => setUp(true)); return () => cancelAnimationFrame(t); }, []);
+  return <span className="big" data-long={children.length > 10}><Roll value={up ? children : children.replace(/[1-9]/g, "0")} /></span>;
+}
 export function Header({ title, italic, back = true, action }: { title: string; italic?: string; back?: boolean; action?: ReactNode }) {
   const app = useApp();
   return (
     <header className="head">
-      <div className="head-bar">{back ? <button className="icon-btn" onClick={app.back} aria-label="Back"><Icon name="back" /></button> : <span />}<span className="mini" aria-hidden="true">{title} {italic?.replace(/\.$/, "")}</span><span className="row" style={{ gap: 8 }}>{action}<Dots /></span></div>
+      <div className="head-bar">{back ? <button className="icon-btn" onClick={app.back} data-back="" aria-label="Back"><Icon name="back" /></button> : <span />}<span className="mini" aria-hidden="true">{title} {italic?.replace(/\.$/, "")}</span><span className="row" style={{ gap: 8 }}>{action}<Dots /></span></div>
       <h1 className="title">{title}{italic && <em>{italic}</em>}</h1>
     </header>
   );
@@ -59,7 +63,7 @@ export function ExpenseRow({ e, showGroup, showDate = true }: { e: Expense; show
   const [more, setMore] = useState(false);
   const [fresh] = useState(() => justArrived(e.id));
   return (
-    <div className={`line${fresh ? " fresh" : ""}`}>
+    <div className={`line${fresh ? " fresh" : ""}`} data-row={e.id}>
     <button className="item" onClick={() => go({ name: "expense", id: e.id })}>
       <span className="grow"><span className="item-title" style={{ display: "block" }}>{title}</span>{e.notes && <span className="item-note">{e.notes}</span>}<span className="item-sub" style={{ display: "block" }}>{sub}</span></span>
       <span className="right">
