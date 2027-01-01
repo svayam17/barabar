@@ -74,3 +74,20 @@ test("allDebts keeps groups and currencies apart and ignores deleted expenses", 
     }
   }
 });
+
+test("what a debt is made of always adds up", async () => {
+  const { debtParts, allDebts: debtsOf } = await import("../lib/split.ts");
+  let seed = 7; const R = (n: number) => (seed = (seed * 16807) % 2147483647) % n;
+  for (let round = 0; round < 300; round++) {
+    const simplify = round % 2 === 0, g = { id: "g", simplify } as never;
+    const list = Array.from({ length: 1 + R(12) }, (_, i) => { const amount = 1 + R(99999), ppl = [1, 2, 3, 4, 5].filter(() => R(2)), pay = 1 + R(5), to = 1 + R(5);
+      const settle = R(4) === 0 && pay !== to;
+      return { id: String(i), groupId: "g", currency: "INR", deleted: R(9) === 0, kind: settle ? "settlement" : "expense", date: `2027-01-${10 + R(9)}`, createdAt: String(i).padStart(3, "0"), payers: { [pay]: amount }, shares: settle ? { [to]: amount } : computeShares(amount, { mode: "equal", people: ppl.length ? ppl : [1] }) }; }) as never[];
+    const debts = debtsOf(list, [g]);
+    for (const d of debts) {
+      const { parts, total } = debtParts(list, [g], d);
+      assert.equal(parts.reduce((t, p) => t + p.amount, 0), total);
+      assert.equal(total, simplify ? debts.filter((x) => x.from === d.from).reduce((t, x) => t + x.amount, 0) : d.amount);
+    }
+  }
+});

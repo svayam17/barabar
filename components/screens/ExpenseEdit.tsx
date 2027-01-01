@@ -31,6 +31,7 @@ export default function ExpenseEdit({ id }: { id: string }) {
       </div>
       <div className="rows">
         <button onClick={() => d.openSheet("payer")}><span>Paid by</span><b>{d.payerText}</b><Icon name="next" size={16} /></button>
+        <label><span>Paid with</span><select aria-label="Paid with" value={d.via ?? ""} onChange={(x) => d.setVia((x.target.value || null) as typeof d.via)}><option value="">Not noted</option><option value="upi">UPI</option><option value="cash">Cash</option></select></label>
         <button onClick={() => d.openSheet("split")}><span>Split</span><b>{d.splitText}{d.each ? `, ${d.each}` : ""}</b><Icon name="next" size={16} /></button>
         {group && <div><span>Group</span><b>{group.name}</b></div>}
       </div>

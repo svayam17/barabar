@@ -1,15 +1,25 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import type { Currency } from "@/lib/types";
 import { allDebts } from "@/lib/split";
 import { useApp } from "../store";
-import { Avatar, Empty, Header, Money } from "../ui";
+import { Invite } from "../Invite";
+import { Avatar, Empty, Header, Icon, Money } from "../ui";
 
 type Filter = "all" | "owed" | "owe";
 const FILTERS: { id: Filter; label: string }[] = [{ id: "all", label: "Everyone" }, { id: "owed", label: "Owes you" }, { id: "owe", label: "You owe" }];
 
 export default function People() {
-  const { state, me, go } = useApp();
+  const { state, me, go, run, toast } = useApp();
+  const [adding, setAdding] = useState(false), [name, setName] = useState(""), [busy, setBusy] = useState(false);
+  async function add(e: FormEvent) {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
+    setBusy(true);
+    const ok = await run({ type: "addPerson", name: name.trim() });
+    setBusy(false);
+    if (ok) { toast(`${name.trim()} added`); setName(""); setAdding(false); }
+  }
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -33,6 +43,8 @@ export default function People() {
     <main className="page">
       <Header title="The" italic="people." />
       <div className="stack">
+        {state.space.code && <Invite group={state.space.name} code={state.space.code} />}
+        {state.space.canAdd && (adding ? <form className="row" onSubmit={add}><input className="input grow" autoFocus maxLength={40} aria-label="New person's name" placeholder="Their name" value={name} onChange={(e) => setName(e.target.value)} /><button className="btn dark" disabled={busy || !name.trim()}>Add</button></form> : <button className="btn" onClick={() => setAdding(true)}><Icon name="plus" size={18} />Add a person</button>)}
         <input className="input" type="search" aria-label="Search people" placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} />
         <div className="wrap" role="group" aria-label="Filter by balance">
           {FILTERS.map((f) => <button key={f.id} className="chip" aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>{f.label}</button>)}

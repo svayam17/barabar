@@ -1,7 +1,7 @@
-import type { Action, Amounts, Category, Currency, Expense, Group, Repeat, Split, State } from "./types.ts";
+import type { Action, Amounts, Category, Currency, Expense, Group, Repeat, Split, State, Via } from "./types.ts";
 import { computeShares, netsOf, pairDebts } from "./split.ts";
 import { CATEGORIES, CURRENCIES } from "./format.ts";
-import { PEOPLE } from "./people.ts";
+import { HOME, MAX_PEOPLE, newCode, space } from "./space.ts";
 import { pool, tx, type Db } from "./db.ts";
 import { HttpError } from "./http.ts";
 import { clearPinTries, countPinTry, hashPin, isAdmin, pinMatches, sessionCookie, signedOut } from "./auth.ts";
@@ -27,7 +27,7 @@ const oneOf = <T extends string>(v: unknown, list: readonly T[], message: string
   return v as T;
 };
 const currencyOf = (v: unknown) => oneOf<Currency>(v, CURRENCIES, "Choose a currency from the list.");
-const isPerson = (n: number) => Number.isInteger(n) && n >= 1 && n <= PEOPLE.length;
+const isPerson = (n: number) => space().people.has(n);
 const person = (v: unknown) => {
   if (typeof v !== "number" || !isPerson(v)) throw bad("Choose people from the list.");
   return v;
@@ -105,7 +105,7 @@ interface ExpenseRow { currency: Currency;
 }
 interface GroupRow { id: string; name: string; members: number[]; archived: boolean; simplify: boolean }
 
-const nameOf = (id: number) => PEOPLE[id - 1].name;
+const nameOf = (id: number) => space().people.get(id) ?? "Someone";
 const peopleIn = (...maps: Amounts[]) => [...new Set(maps.flatMap((m) => Object.keys(m).map(Number)))].sort((a, b) => a - b);
 
 async function myGroup(db: Db, me: number, id: string, lock: "share" | "update"): Promise<GroupRow> {
@@ -145,6 +145,7 @@ async function saveExpense(me: number, raw: Raw): Promise<Done> {
   const amount = amountOf(raw.amount);
   const date = dateOf(raw.date);
   const repeat = oneOf<Repeat>(raw.repeat, ["none", "weekly", "monthly", "yearly"], "Choose how often this repeats.");
+  const via = raw.via === undefined || raw.via === null ? null : oneOf<Via>(raw.via, ["upi", "cash"], "Choose UPI or cash.");
   const receipt = receiptOf(raw.receipt);
   const payers = amounts(raw.payers, true, MAX);
   const paid = Object.values(payers).reduce((s, v) => s + v, 0);
@@ -186,14 +187,14 @@ async function saveExpense(me: number, raw: Raw): Promise<Done> {
     const next = keepRepeat ? old!.next_date : nextDate(date, repeat, Number(date.slice(8)));
     const hasReceipt = receipt === undefined ? !!old?.has_receipt : receipt !== null;
     const values = [groupId, description, category, currency, amount, date, JSON.stringify(payers), JSON.stringify(shares),
-      JSON.stringify(split), participants, notes, repeat, repeatDay, next, hasReceipt];
+      JSON.stringify(split), participants, notes, repeat, repeatDay, next, hasReceipt, via];
     const { rows } = old
       ? await db.query(`update expenses set group_id=$1, description=$2, category=$3, currency=$4, amount=$5, date=$6, payers=$7,
-          shares=$8, split=$9, participants=$10, notes=$11, repeat=$12, repeat_day=$13, next_date=$14, has_receipt=$15,
-          version=version+1, updated_at=now() where id=$16 returning id`, [...values, id])
+          shares=$8, split=$9, participants=$10, notes=$11, repeat=$12, repeat_day=$13, next_date=$14, has_receipt=$15, paid_via=$16,
+          version=version+1, updated_at=now() where id=$17 returning id`, [...values, id])
       : await db.query(`insert into expenses (group_id, description, category, currency, amount, date, payers, shares, split,
-          participants, notes, repeat, repeat_day, next_date, has_receipt, kind, created_by, id)
-          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'expense',$16,coalesce($17::uuid, gen_random_uuid()))
+          participants, notes, repeat, repeat_day, next_date, has_receipt, paid_via, kind, created_by, id)
+          values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'expense',$17,coalesce($18::uuid, gen_random_uuid()))
           on conflict (id) do nothing returning id`, [...values, me, key]);
     if (!rows[0]) { // the same save arriving again: the first one counted
       const { rows: same } = await db.query("select 1 from expenses where id = $1 and created_by = $2", [key, me]);
@@ -348,8 +349,23 @@ export async function perform(me: number, a: Raw): Promise<Done> {
       await clearPinTries(me);
       return { cookies: [await sessionCookie(me, done.rows[0].pin_version)] };
     }
+    case "addPerson": {
+      const name = text(a.name, 40, "The name"), here = space();
+      if (here.id === HOME) throw new HttpError(403, "This list is fixed. Nobody can be added.");
+      if (here.owner !== me) throw new HttpError(403, `Only ${nameOf(here.owner!)} can add people.`);
+      return tx(async (db) => {
+        await db.query("select 1 from spaces where id = $1 for update", [here.id]);
+        const { rows } = await db.query("select name from people where space_id = $1", [here.id]);
+        if (rows.length >= MAX_PEOPLE) throw bad(`There can be up to ${MAX_PEOPLE} people.`);
+        if (rows.some((r) => r.name.toLowerCase() === name.toLowerCase())) throw bad(`${name} is already here. Add an initial to tell them apart.`);
+        const made = await db.query("insert into people (id, space_id, name) values (nextval('new_people'), $1, $2) returning id", [here.id, name]);
+        // They join the group everyone started with.
+        await db.query("update groups set members = array_append(members, $2) where id = (select group_id from spaces where id = $1)", [here.id, made.rows[0].id]);
+        return {};
+      });
+    }
     case "resetPin": {
-      if (!isAdmin(me)) throw new HttpError(403, "Only the admin can reset a PIN.");
+      if (!runs(me)) throw new HttpError(403, "Only the admin can reset a PIN.");
       const who = person(a.person);
       await pool().query("update people set pin_hash = null, pin_version = pin_version + 1 where id = $1", [who]);
       await clearPinTries(who);
@@ -380,14 +396,41 @@ async function makeRepeats(date: string) {
         const { rows: g } = await db.query("select members from groups where id = $1 for share", [e.group_id]);
         if (e.participants.some((p) => !g[0].members.includes(p))) return true; // someone left, so the repeat ends
       }
-      const copy = await db.query(`insert into expenses (kind, group_id, description, category, currency, amount, date, payers, shares, split, participants, notes, repeat, repeat_day, next_date, created_by, series)
-        select kind, group_id, description, category, currency, amount, $2, payers, shares, split, participants, notes, $3, $4, $5, created_by, series from expenses where id = $1 returning id`,
+      const copy = await db.query(`insert into expenses (kind, group_id, description, category, currency, amount, date, payers, shares, split, participants, notes, repeat, repeat_day, next_date, created_by, series, paid_via)
+        select kind, group_id, description, category, currency, amount, $2, payers, shares, split, participants, notes, $3, $4, $5, created_by, series, paid_via from expenses where id = $1 returning id`,
         [e.id, e.next_date, e.repeat, day, nextDate(e.next_date!, e.repeat, day)]);
       await log(db, e.created_by, "expense_repeated", e.group_id, copy.rows[0].id, e.description);
       return true;
     });
     if (!more) break;
   }
+}
+
+/** Who can reset PINs: the admin of the fixed team, or whoever started the group. */
+const runs = (me: number) => (space().id === HOME ? isAdmin(me) : space().owner === me);
+
+/** Starts a separate set of people with their first group. Returns the new code and the person who made it. */
+export async function createSpace(raw: Raw): Promise<{ code: string; me: number }> {
+  const group = text(raw.group, 60, "The group name"), mine = text(raw.name, 40, "Your name"), pin = pinOf(raw.pin);
+  if (!Array.isArray(raw.people)) throw bad("Add at least one friend.");
+  if (raw.people.length > MAX_PEOPLE) throw bad(`There can be up to ${MAX_PEOPLE} people.`);
+  const names = [mine, ...raw.people.map((p) => text(p, 40, "Each name", false)).filter(Boolean)];
+  if (names.length < 2) throw bad("Add at least one friend.");
+  if (names.length > MAX_PEOPLE) throw bad(`There can be up to ${MAX_PEOPLE} people.`);
+  const twice = names.find((n, i) => names.findIndex((m) => m.toLowerCase() === n.toLowerCase()) !== i);
+  if (twice) throw bad(`${twice} is there twice. Add an initial to tell them apart.`);
+  const hash = await hashPin(pin);
+  return tx(async (db) => {
+    const code = newCode();
+    const id = (await db.query("insert into spaces (name, code) values ($1, $2) returning id", [group, code])).rows[0].id as number;
+    const ids: number[] = [];
+    for (const n of names) ids.push((await db.query("insert into people (id, space_id, name) values (nextval('new_people'), $1, $2) returning id", [id, n])).rows[0].id);
+    await db.query("update people set pin_hash = $2 where id = $1", [ids[0], hash]);
+    const g = (await db.query("insert into groups (name, color, members, simplify, currency, created_by) values ($1, 'blue', $2, true, 'INR', $3) returning id", [group, ids, ids[0]])).rows[0].id as string;
+    await db.query("update spaces set owner = $2, group_id = $3 where id = $1", [id, ids[0], g]);
+    await log(db, ids[0], "group_created", g, null, group);
+    return { code, me: ids[0] };
+  });
 }
 
 // ---------- reading ----------
@@ -397,12 +440,12 @@ seen as (select * from expenses where group_id in (select id from mine)
   or (group_id is null and (participants @> array[$1::int] or created_by = $1)))
 select
  (select pin_version from people where id = $1 and pin_hash is not null) as pin_version,
- (select json_agg(json_build_object('id', id, 'upi', upi, 'joined', pin_hash is not null) order by id) from people) as people,
+ (select json_agg(json_build_object('id', id, 'upi', upi, 'joined', pin_hash is not null) order by id) from people where space_id = (select space_id from people where id = $1)) as people,
  (select json_agg(json_build_object('id', id, 'name', name, 'color', color, 'members', members, 'simplify', simplify, 'currency', currency,
     'archived', archived, 'createdBy', created_by, 'createdAt', created_at) order by created_at desc) from mine) as groups,
  (select json_agg(json_build_object('id', s.id, 'version', s.version, 'kind', s.kind, 'groupId', s.group_id, 'description', s.description,
     'category', s.category, 'currency', s.currency, 'amount', s.amount, 'date', s.date, 'payers', s.payers, 'shares', s.shares, 'split', s.split,
-    'notes', s.notes, 'repeat', s.repeat, 'series', s.series, 'hasReceipt', s.has_receipt, 'comments', coalesce(c.list, '[]'::json), 'createdBy', s.created_by,
+    'notes', s.notes, 'repeat', s.repeat, 'via', s.paid_via, 'series', s.series, 'hasReceipt', s.has_receipt, 'comments', coalesce(c.list, '[]'::json), 'createdBy', s.created_by,
     'createdAt', s.created_at, 'updatedAt', s.updated_at, 'deleted', s.deleted) order by s.date desc, s.created_at desc)
   from seen s left join (select expense_id, json_agg(json_build_object('id', id, 'by', by_id, 'text', body, 'at', at) order by at) as list
     from comments group by expense_id) c on c.expense_id = s.id) as expenses,
@@ -419,8 +462,9 @@ export async function loadState(me: number, pinVersion: number): Promise<State> 
     await makeRepeats(date);
     row = (await pool().query(STATE, [me, date])).rows[0];
   }
+  const here = space();
   return {
-    me, isAdmin: isAdmin(me), today: date,
+    me, isAdmin: runs(me), today: date, space: { name: here.name, code: here.code, canAdd: here.owner === me && here.people.size < MAX_PEOPLE },
     people: (row.people as { id: number; upi: string | null; joined: boolean }[]).filter((p) => isPerson(p.id)).map((p) => ({ ...p, name: nameOf(p.id) })),
     groups: row.groups ?? [], expenses: row.expenses ?? [], activity: row.activity ?? [],
   };

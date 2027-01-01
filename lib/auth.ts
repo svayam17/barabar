@@ -3,6 +3,7 @@ import { BASE } from "./base.ts";
 import { databaseUrl, pool, ready } from "./db.ts";
 import { HttpError } from "./http.ts";
 import { PEOPLE } from "./people.ts";
+import { HOME, spaceByCode, spaceById, type Space } from "./space.ts";
 
 const SESSION = "bb_session", CODE = "bb_code";
 const SESSION_SECONDS = 90 * 86400, CODE_SECONDS = 30 * 60;
@@ -21,7 +22,9 @@ export const isAdmin = (id: number) => {
 
 const hash = (s: string) => createHash("sha256").update(s).digest();
 const same = (a: Buffer, b: Buffer) => a.length === b.length && timingSafeEqual(a, b);
-export const codeMatches = (code: string) => same(hash(code.trim()), hash(teamCode()));
+/** Which set of people a typed code opens, if any. */
+export const spaceForCode = async (code: string): Promise<Space | null> => (same(hash(code.trim()), hash(teamCode())) ? spaceById(HOME) : spaceByCode(code));
+const stamp = (s: Space) => hash(s.id === HOME ? teamCode() : s.code ?? "").toString("hex").slice(0, 16);
 
 // ---- signed cookies ----
 const sign = (secret: string, purpose: string, body: string) =>
@@ -50,22 +53,24 @@ function readCookie(req: Request, name: string): string | undefined {
 export const sessionCookie = async (id: number, pinVersion: number) =>
   cookie(SESSION, seal(await ready(), "session", [id, pinVersion], SESSION_SECONDS), SESSION_SECONDS);
 // Tied to the current team code, so changing the code ends any half-finished sign-in.
-export const codeCookie = async () => {
+export const codeCookie = async (s: Space) => {
   const secret = await ready();
-  return cookie(CODE, seal(secret, "code", [hash(teamCode()).toString("hex").slice(0, 16)], CODE_SECONDS), CODE_SECONDS);
+  return cookie(CODE, seal(secret, "code", [s.id, stamp(s)], CODE_SECONDS), CODE_SECONDS);
 };
 export const clearSession = () => cookie(SESSION, "", 0);
 /** Sessions made before the app moved to its own path. */
 export const clearOldSession = () => cookie(SESSION, "", 0, "/");
 export const clearCode = () => cookie(CODE, "", 0);
 
-export async function hasCode(req: Request): Promise<boolean> {
-  return unseal(await ready(), "code", readCookie(req, CODE))?.[0] === hash(teamCode()).toString("hex").slice(0, 16);
+export async function codeSpace(req: Request): Promise<Space | null> {
+  const t = unseal(await ready(), "code", readCookie(req, CODE));
+  const s = t && t.length === 3 ? await spaceById(Number(t[0])) : null;
+  return s && stamp(s) === t![1] ? s : null;
 }
 /** What the cookie claims. The PIN version still has to be compared with the database. */
 export async function claimedSession(req: Request): Promise<{ id: number; pinVersion: number } | null> {
   const t = unseal(await ready(), "session", readCookie(req, SESSION));
-  return t && PEOPLE.some((p) => p.id === +t[0]) ? { id: +t[0], pinVersion: +t[1] } : null;
+  return t && Number.isInteger(+t[0]) ? { id: +t[0], pinVersion: +t[1] } : null;
 }
 export const signedOut = () => new HttpError(401, "Sign in again to continue.");
 export async function currentPerson(req: Request): Promise<number | null> {
@@ -115,6 +120,10 @@ export async function countCodeTry(req: Request) {
   // Behind the website many people can share one address, so this stays roomy.
   await count(`code:${ipOf(req)}`, 30, 900, "Too many tries. Wait 15 minutes, then try again.");
   await count("code:all", 300, 900, "Too many tries. Wait 15 minutes, then try again.");
+}
+export async function countCreate(req: Request) {
+  await count(`new:${ipOf(req)}`, 5, 86400, "You've started a few groups today. Try again tomorrow.");
+  await count("new:all", 100, 86400, "Too many new groups today. Try again tomorrow.");
 }
 export const clearCodeTries = (req: Request) => clear(`code:${ipOf(req)}`);
 export async function countPinTry(id: number) {

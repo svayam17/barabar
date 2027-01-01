@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { allDebts, type ContextDebt } from "@/lib/split";
 import { CURRENCIES, money, parseMoney, plain } from "@/lib/format";
 import type { Currency } from "@/lib/types";
+import Covers, { useCovers } from "../Covers";
 import PayTo from "../PayTo";
 import { useApp, useSendKey } from "../store";
 import { Avatar, Empty, Header, Money, Section, Sheet } from "../ui";
@@ -11,10 +12,10 @@ interface Props { groupId?: string; person?: number; from?: number; to?: number;
 export default function Settle(p: Props) {
   const { state, me, nameOf, firstName, person, go, back } = useApp();
   const debts = useMemo(() => allDebts(state.expenses, state.groups).filter((d) => (p.groupId ? d.groupId === p.groupId : d.from === me || d.to === me) && (!p.person || d.from === p.person || d.to === p.person)), [state, me, p.groupId, p.person]);
-  const [manual, setManual] = useState(false);
+  const [manual, setManual] = useState(false), covers = useCovers();
   if ((p.from && p.to) || manual) return <Pay key={`${p.from}-${p.to}-${p.amount}`} {...p} onCancel={manual ? () => setManual(false) : back} />;
   const mine = debts.filter((d) => d.from === me || d.to === me), rest = debts.filter((d) => d.from !== me && d.to !== me);
-  const row = (d: ContextDebt, i: number) => <button key={i} className="item" onClick={() => go({ name: "settle", from: d.from, to: d.to, amount: d.amount, currency: d.currency, groupId: d.groupId ?? undefined })}><Avatar id={d.from === me ? d.to : d.from} size={38} /><span className="grow"><span className="item-title" style={{ display: "block" }}>{d.from === me ? `You owe ${nameOf(d.to)}` : d.to === me ? `${nameOf(d.from)} owes you` : `${nameOf(d.from)} owes ${firstName(d.to)}`}</span><span className="item-sub">{state.groups.find((g) => g.id === d.groupId)?.name ?? "No group"}</span>{d.from === me && d.currency === "INR" && person(d.to).upi && <span className="item-sub" style={{ display: "block", overflowWrap: "anywhere" }}>{person(d.to).upi}</span>}</span><Money amount={d.amount} currency={d.currency} tone={d.from === me ? "owe" : d.to === me ? "owed" : undefined} /></button>;
+  const row = (d: ContextDebt, i: number) => <button key={i} className="item" onClick={() => go({ name: "settle", from: d.from, to: d.to, amount: d.amount, currency: d.currency, groupId: d.groupId ?? undefined })}><Avatar id={d.from === me ? d.to : d.from} size={38} /><span className="grow"><span className="item-title" style={{ display: "block" }}>{d.from === me ? `You owe ${nameOf(d.to)}` : d.to === me ? `${nameOf(d.from)} owes you` : `${nameOf(d.from)} owes ${firstName(d.to)}`}</span><span className="item-note">{covers(d)}</span><span className="item-sub">{state.groups.find((g) => g.id === d.groupId)?.name ?? "No group"}</span>{d.from === me && d.currency === "INR" && person(d.to).upi && <span className="item-sub" style={{ display: "block", overflowWrap: "anywhere" }}>{person(d.to).upi}</span>}</span><Money amount={d.amount} currency={d.currency} tone={d.from === me ? "owe" : d.to === me ? "owed" : undefined} /></button>;
   return <div className="page"><Header title="Settle" italic="up." back />
     {!debts.length && <Empty title="All even" text="There's nothing to settle right now." />}
     {mine.length > 0 && <Section title="With you" dot="red">{mine.map(row)}</Section>}
@@ -40,6 +41,7 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
     setBusy(false);
     if (r) { send.done(); setTwice(""); toast("Payment recorded"); go(groupId ? { name: "group", id: groupId } : { name: "home" }, { replace: true }); }
   }
+  const debt = f0 && t0 ? allDebts(state.expenses, state.groups).find((d) => d.from === f0 && d.to === t0 && d.currency === currency && d.groupId === (groupId ?? null)) : undefined;
   const picker = (label: string, v: number, set: (n: number) => void) => <label className="field"><span>{label}</span><select className="input" value={v} onChange={(e) => set(+e.target.value)}>{ids.map((i) => <option key={i} value={i}>{nameOf(i)}</option>)}</select></label>;
   return <div className="page">
     <header className="head"><div className="head-bar"><button className="link" onClick={onCancel}>Cancel</button></div><h1 className="title">Record a<em>payment.</em></h1></header>
@@ -47,6 +49,7 @@ function Pay({ groupId, person, from: f0, to: t0, amount, currency: c0, onCancel
       {f0 && t0 ? <div className="row"><Avatar id={from} size={48} /><p className="serif grow" style={{ fontSize: 26, lineHeight: 1.15 }}>{nameOf(from)} {from === me ? "pay" : "pays"} {to === me ? "you" : nameOf(to)}</p><Avatar id={to} size={48} /></div> : <div className="two">{picker("Who paid", from, setFrom)}{picker("Who got it", to, setTo)}</div>}
       <div className="amount-row"><label className="field"><span>Amount</span><input className="input num" inputMode="decimal" value={amt} onChange={(e) => setAmt(e.target.value)} /></label><label className="field"><span>Currency</span><select className="input" disabled={!!amount} value={currency} onChange={(e) => setCurrency(e.target.value as Currency)}>{CURRENCIES.map((c) => <option key={c}>{c}</option>)}</select></label></div>
       {amount && value > 0 && value !== amount ? <p className="small soft">The full amount is {money(amount, currency)}.</p> : null}
+      {debt && <Covers d={debt} />}
       <div className="two"><label className="field"><span>Date</span><input className="input" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} /></label><label className="field"><span>Note</span><input className="input" maxLength={200} value={notes} onChange={(e) => setNotes(e.target.value)} /></label></div>
       <div className="stack">
 {from === me && currency === "INR" && upi && <PayTo name={who(to).name} upi={upi} amount={value} busy={busy} onPaid={() => save()} />}

@@ -11,20 +11,22 @@ import { myNets } from "./Groups";
 
 type Tab = "expenses" | "balances" | "totals";
 /** What each group was showing, for when you come back to it. */
-const kept = new Map<string, { tab: Tab; q: string; cat: string }>();
+const kept = new Map<string, { tab: Tab; q: string; cat: string; whole: boolean }>();
 export default function GroupView({ id }: { id: string }) {
   const { state, me, go, nameOf, firstName, run, toast, cameBack } = useApp();
   const was = cameBack ? kept.get(id) : undefined;
   const [tab, setTab] = useState<Tab>(was?.tab ?? "expenses");
   const [q, setQ] = useState(was?.q ?? ""), [cat, setCat] = useState(was?.cat ?? "");
-  useEffect(() => { kept.set(id, { tab, q, cat }); }, [id, tab, q, cat]);
+  const [whole, setWhole] = useState(was?.whole ?? false); // false: only what you paid for or share
+  useEffect(() => { kept.set(id, { tab, q, cat, whole }); }, [id, tab, q, cat, whole]);
   const g = state.groups.find((x) => x.id === id);
   const list = useMemo(() => state.expenses.filter((e) => e.groupId === id && !e.deleted).sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt)), [state, id]);
   const debts = useMemo(() => allDebts(list, state.groups), [list, state.groups]);
   if (!g) return <div className="page"><Header title="Group" italic="not found." back /><p className="soft">You may no longer be in it.</p></div>;
   const nets = myNets(state.expenses, id, me);
   const currencies = [...new Set(list.map((e) => e.currency))];
-  const shown = list.filter((e) => (!cat || (e.kind === "expense" && e.category === cat)) && (!q || `${e.description} ${e.notes} ${Object.keys({ ...e.payers, ...e.shares }).map((p) => nameOf(+p)).join(" ")}`.toLowerCase().includes(q.toLowerCase())));
+  const yours = list.filter((e) => e.payers[me] || e.shares[me]);
+  const shown = (whole ? list : yours).filter((e) => (!cat || (e.kind === "expense" && e.category === cat)) && (!q || `${e.description} ${e.notes} ${Object.keys({ ...e.payers, ...e.shares }).map((p) => nameOf(+p)).join(" ")}`.toLowerCase().includes(q.toLowerCase())));
   const spend = (c: Currency) => list.filter((e) => e.kind === "expense" && e.currency === c);
   const share = async () => {
     const text = `${g.name} on Splitright\n${debts.length ? debts.map((d) => `${nameOf(d.from) === "You" ? firstName(me) : firstName(d.from)} pays ${firstName(d.to)} ${money(d.amount, d.currency)}`).join("\n") : "Everyone is even."}\n${location.origin}${BASE}`;
@@ -41,9 +43,10 @@ export default function GroupView({ id }: { id: string }) {
       <button className="btn dark pill" onClick={() => go({ name: "settle", groupId: id })}>Settle up</button>
       <div className="wrap" role="group" aria-label="View" style={{ marginTop: 20 }}>{(["expenses", "balances", "totals"] as const).map((t) => <button key={t} className="chip" aria-pressed={tab === t} onClick={() => setTab(t)}>{t[0].toUpperCase() + t.slice(1)}</button>)}</div>
       {tab === "expenses" && <>
+        {list.length > 0 && <div className="seg" role="group" aria-label="Which expenses"><button aria-pressed={!whole} onClick={() => setWhole(false)}>Your expenses <span className="num">{yours.length}</span></button><button aria-pressed={whole} onClick={() => setWhole(true)}>All expenses <span className="num">{list.length}</span></button></div>}
         {list.length > 4 && <div className="two" style={{ marginTop: 16 }}><input className="input" type="search" placeholder="Search" aria-label="Search expenses" value={q} onChange={(e) => setQ(e.target.value)} /><select className="input" aria-label="Category" value={cat} onChange={(e) => setCat(e.target.value)}><option value="">All categories</option>{CATEGORIES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}</select></div>}
         {!list.length && <Empty title="No expenses yet" text="Swipe up to add the first one. Everyone in the group sees it." />}
-        {list.length > 0 && !shown.length && <Empty title="Nothing matches" text="Try another word or category." />}
+        {list.length > 0 && !shown.length && (!whole && !q && !cat ? <Empty title="None of these include you" text="You're not part of any expense here yet." action={<button className="btn" onClick={() => setWhole(true)}>See all expenses</button>} /> : <Empty title="Nothing matches" text="Try another word or category." action={whole ? undefined : <button className="btn" onClick={() => setWhole(true)}>Look in all expenses</button>} />)}
         {[...new Set(shown.map((e) => e.date))].map((day) => { const list = shown.filter((e) => e.date === day), spent = list.filter((e) => e.kind === "expense" && e.currency === g.currency).reduce((t, e) => t + e.amount, 0);
           return <Section key={day} title={dayLabel(day, state.today)} action={spent > 0 && <span className="soft num"><Roll value={money(spent, g.currency)} /></span>}>{list.map((e) => <ExpenseRow key={e.id} e={e} showDate={false} />)}</Section>; })}
       </>}

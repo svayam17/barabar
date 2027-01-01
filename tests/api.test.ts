@@ -55,7 +55,7 @@ let a: Browser, b: Browser, c: Browser, outsider: Browser, group: string;
 
 test("sign-in: code first, then a name and PIN", async () => {
   const x = new Browser();
-  assert.deepEqual((await x.session()).body, { step: "code" });
+  assert.deepEqual((await x.session()).body, { step: "code", create: true });
   const wrong = await x.session({ code: "wrong" });
   assert.equal(wrong.status, 403);
   assert.ok(!JSON.stringify(wrong.body).includes("Mahek"));
@@ -288,3 +288,44 @@ test("a repeating expense stays one series", async () => {
   await p.state(); ok(await p.do({ type: "restoreExpense", id: newest.id })); assert.equal((await live()).length, 1);
   assert.equal((await p.do(expense({ ...e, id, version: first.version, description: "Rent paid" }))).status, 200);
 });
+
+test("upi or cash is kept, changed and cleared", async () => {
+  const p = await new Browser().signIn(8), e = { amount: 1000, payers: { 8: 1000 }, split: { mode: "equal" as const, people: [8, 9] } }, one = async (id: string) => (await p.state()).expenses.find((x) => x.id === id)!;
+  const id = ok(await p.do(expense({ ...e, via: "cash" }))); assert.equal((await one(id)).via, "cash");
+  ok(await p.do(expense({ ...e, id, version: 1, via: "upi" }))); assert.equal((await one(id)).via, "upi");
+  ok(await p.do(expense({ ...e, id, version: 2, via: null }))); assert.equal((await one(id)).via, null);
+  assert.equal((await p.do(expense({ ...e, via: "card" as never }))).status, 400);
+});
+
+test("a group started from the first screen is completely separate", async () => {
+  const x = new Browser(); x.ip = "7.7.7.7";
+  const create = { group: "Goa gang", name: "Riya", people: ["Kabir", " Dev ", ""], pin: "4321" };
+  assert.equal((await x.session({ create: { ...create, people: [] } })).status, 400); assert.equal((await x.session({ create: { ...create, people: ["riya"] } })).status, 400); assert.equal((await x.session({ create: { ...create, pin: "1" } })).status, 400);
+  const made = await x.session({ create }); assert.equal(made.status, 200); const code = made.body.code as string; assert.match(code, /^[A-Z2-9]{8}$/);
+  const s = await x.state(), [riya, kabir, dev] = s.people.map((p) => p.id);
+  assert.deepEqual(s.people.map((p) => p.name), ["Riya", "Kabir", "Dev"]); assert.equal(s.groups.length, 1); assert.equal(s.groups[0].members.length, 3); assert.equal(s.space.code, code); assert.ok(s.space.canAdd && s.isAdmin && riya > 1000);
+  const g = s.groups[0].id;
+  // A friend joins with the code, however it's typed, and sees only these names.
+  const k = new Browser(); k.ip = "7.7.7.8"; const list = (await k.session({ code: `${code.slice(0, 4).toLowerCase()} ${code.slice(4)}` })).body;
+  assert.equal(list.space, "Goa gang"); assert.deepEqual(list.people.map((p: { name: string }) => p.name), ["Riya", "Kabir", "Dev"]);
+  assert.equal((await k.session({ person: 2, pin: "1234" })).status, 400); // nobody from the fixed team can be picked with this code
+  assert.deepEqual((await k.session({ person: kabir, pin: "1111" })).body, { step: "in" });
+  const id = ok(await x.do(expense({ groupId: g, amount: 300, payers: { [riya]: 300 }, split: { mode: "equal", people: [riya, kabir, dev] } }))); assert.equal((await k.state()).expenses.length, 1);
+  // The fixed team sees none of it, can't name them, and the other way round.
+  const t = await new Browser().signIn(19), ts = await t.state();
+  assert.equal(ts.people.length, 24); assert.ok(!ts.groups.some((y) => y.id === g) && !ts.expenses.some((y) => y.id === id)); assert.equal(ts.space.code, null); assert.equal(ts.space.canAdd, false);
+  for (const [who, other] of [[t, riya], [x, 19]] as const) {
+    const me = who === t ? 19 : riya;
+    assert.equal((await who.do(expense({ amount: 200, payers: { [me]: 200 }, split: { mode: "equal", people: [me, other] } }))).status, 400);
+    assert.equal((await who.do({ type: "settle", date: today(), notes: "", payments: [{ from: me, to: other, amount: 1, currency: "INR", groupId: null }] })).status, 400);
+    assert.equal((await who.do({ type: "saveGroup", group: { name: "Mix", color: "red", members: [me, other], simplify: true, currency: "INR" } })).status, 400);
+  }
+  for (const a2 of [{ type: "deleteExpense", id }, { type: "comment", expenseId: id, text: "hi" }, { type: "archiveGroup", id: g, archived: true }] as Action[]) assert.ok([403, 404].includes((await t.do(a2)).status));
+  // Adding people: only whoever started it, never the fixed team.
+  assert.equal((await k.do({ type: "addPerson", name: "Zoya" })).status, 403); assert.equal((await t.do({ type: "addPerson", name: "Zoya" })).status, 403); assert.equal((await x.do({ type: "addPerson", name: "kabir" })).status, 400);
+  ok2(await x.do({ type: "addPerson", name: "Zoya" })); const after = await k.state(); assert.equal(after.people.length, 4); assert.equal(after.groups[0].members.length, 4);
+  // PIN resets stay inside too.
+  assert.equal((await x.do({ type: "resetPin", person: 19 })).status, 400); assert.equal((await k.do({ type: "resetPin", person: riya })).status, 403); ok2(await x.do({ type: "resetPin", person: kabir })); assert.equal((await k.take(await state.GET(k.req("/api/state")))).status, 401);
+  process.env.ALLOW_NEW_GROUPS = "off"; assert.deepEqual((await new Browser().session()).body, { step: "code", create: false }); assert.equal((await x.session({ create })).status, 403); delete process.env.ALLOW_NEW_GROUPS;
+});
+const ok2 = (r: { status: number; body: unknown }) => assert.equal(r.status, 200, JSON.stringify(r.body));

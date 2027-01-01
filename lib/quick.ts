@@ -1,4 +1,4 @@
-import type { Category, Currency, PersonId } from "./types.ts";
+import type { Category, Currency, PersonId, Via } from "./types.ts";
 
 /** What one typed line means, e.g. "1200 dinner with dev". Runs on every keystroke, so half-typed lines must make sense too. */
 export interface Quick {
@@ -9,6 +9,7 @@ export interface Quick {
   payer: PersonId | null;
   people: PersonId[] | null;
   repay: { from: PersonId; to: PersonId } | null; // "500 to dev": money handed over, not something to split
+  via: Via | null; // "… by upi", "… cash"
   several: boolean; // "paid by dev and purva": one line can't say who paid how much
 }
 
@@ -297,9 +298,11 @@ export function parseQuick(line: string, opts: { me: PersonId; pool: { id: Perso
   }
   const by = tokens(rest), at = by.findIndex((t, i) => t.word === "paid" && by[i + 1]?.word === "by" && !!names.at(by, i + 2, ["me"]));
   let text = rest.replace(/\0/g, " ").replace(/\s+/g, " ").replace(/^[\s,;:&+–-]+|[\s,;:&+–-]+$/g, "").replace(/\s+([,;])/g, "$1");
+  const how = /(?:^|\s)(?:paid\s+)?(?:(?:by|via|in|with|on|through)\s+)?(upi|g\s?pay|google\s?pay|phone\s?pe|paytm|bhim|cash)$/i.exec(text);
+  if (how) text = text.slice(0, how.index).replace(/[\s,;:&+–-]+$/g, "");
   // "900 for cab" and "i paid 900 on cab" are about the cab.
   const lead = /^(for|on)\s+(?=\S)/i.exec(text);
   if (lead && !opening.startsWith(lead[0].toLowerCase())) text = text.slice(lead[0].length);
   text = text.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
-  return { amount: found?.value || null, currency: found?.currency ?? null, text, category: guessCategory(text), payer, people, repay, several: payer === null && at >= 0 };
+  return { amount: found?.value || null, currency: found?.currency ?? null, text, category: guessCategory(text), payer, people, repay, via: !how ? null : /cash/i.test(how[1]) ? "cash" : "upi", several: payer === null && at >= 0 };
 }

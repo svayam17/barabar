@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { parseQuick } from "@/lib/quick";
 import { CATEGORIES, CURRENCIES, categoryLabel, money, parseMoney, plain } from "@/lib/format";
 import { computeShares } from "@/lib/split";
-import type { Amounts, Category, Currency, ExpenseInput, Repeat, Split, SplitItem } from "@/lib/types";
+import type { Amounts, Category, Currency, ExpenseInput, Repeat, Split, SplitItem, Via } from "@/lib/types";
 import { useApp } from "./store";
 import { Avatar, Icon, Sheet } from "./ui";
 import { tripFirst } from "./screens/Groups";
@@ -55,6 +55,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const [currencySet, setCurrency] = useState<Currency | null>(e?.currency ?? null);
   const [picked, setCategory] = useState<Category | null>(e?.category ?? null), [dateSet, setDate] = useState<string | null>(e?.date ?? null);
   const date = dateSet ?? state.today; // the app can stay open past midnight
+  const [viaSet, setVia] = useState<Via | null | undefined>(e ? e.via : undefined); // undefined: go by the typed line
   const [notes, setNotes] = useState(e?.notes ?? ""), [repeat, setRepeat] = useState<Repeat>(e?.repeat ?? "none");
   // Without a group anyone on the list can be ticked. While editing, people already on it stay even if they left the group.
   const pool = useMemo(() => group ? mineFirst([...group.members, ...(e ? [...Object.keys(e.payers), ...Object.keys(e.shares)].map(Number) : [])]) : everyone, [group, everyone, e]); // eslint-disable-line
@@ -103,6 +104,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
   const itemSum = items.reduce((s, i) => s + (parseMoney(i.amount) ?? 0), 0);
   const paidSum = payers.reduce((s, p) => s + (parseMoney(paid[p] ?? "") ?? 0), 0);
 
+  const via = viaSet === undefined ? quick?.via ?? null : viaSet;
   const nobody = (mode === "equal" || mode === "adjust") && !inn.length; // has to be chosen every time
   /** Checks the draft. Opens whatever needs fixing and returns null if it isn't ready. */
   function build(): ExpenseInput | null {
@@ -117,7 +119,7 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
     const p: Amounts = payers.length === 1 ? { [payers[0]]: total } : Object.fromEntries(payers.map((x) => [x, parseMoney(paid[x] ?? "") ?? 0]).filter(([, v]) => v));
     if (new Set([...Object.keys(p), ...Object.keys(shares)]).size < 2) return stop("Add someone to split this with.", "split");
     try { if (!e && groupId) localStorage.setItem(LAST, groupId); } catch { /* private browsing */ }
-    return { id: e?.id, version: e?.version, groupId, description: desc.trim(), category, currency, amount: total, date, payers: p, split, notes: notes.trim(), repeat, receipt };
+    return { id: e?.id, version: e?.version, groupId, description: desc.trim(), category, currency, amount: total, date, payers: p, split, notes: notes.trim(), repeat, via, receipt };
   }
   async function onFile(ev: ChangeEvent<HTMLInputElement>) {
     const f = ev.target.files?.[0]; if (!f) return;
@@ -172,5 +174,5 @@ export function useDraft({ id, groupId: g0, withPerson }: { id?: string; groupId
       </Sheet>}
   </>;
   const payerText = payers.length > 1 ? `${payers.length} people` : payers.length ? (payers[0] === me ? "You" : firstName(payers[0])) : "Choose";
-  return { e, line, setLine, quick, desc, setDesc, amt, setAmt, category, setCategory, currency, total, groupId, pickGroup, openGroups: open, payerText, splitText, nobody, each, openSheet, openMore: () => setSheet("more"), closeSheet: () => setSheet(null), details, sheets, build };
+  return { e, line, setLine, quick, desc, setDesc, amt, setAmt, category, setCategory, currency, total, groupId, pickGroup, openGroups: open, payerText, splitText, via, setVia, nobody, each, openSheet, openMore: () => setSheet("more"), closeSheet: () => setSheet(null), details, sheets, build };
 }

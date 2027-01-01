@@ -1,7 +1,7 @@
 "use client";
 import { useState, type ReactNode } from "react";
 import type { Currency, Expense, PersonId } from "@/lib/types";
-import { money, shortDate } from "@/lib/format";
+import { money, shortDate, viaLabel } from "@/lib/format";
 import { useApp } from "./store";
 import { Menu, MenuItem, MenuRule } from "./motion";
 import { RowActions } from "./DeleteSheet";
@@ -53,7 +53,7 @@ export function ExpenseRow({ e, showGroup, showDate = true }: { e: Expense; show
   const payers = Object.keys(e.payers).map(Number), net = netFor(e, me);
   const short = (id: number) => (id === me ? "You" : firstName(id));
   const to = Number(Object.keys(e.shares)[0]), pay = e.kind === "settlement";
-  const sub = [pay ? "Settled up" : `${payers.length > 1 ? `${payers.length} people` : short(payers[0])} paid ${money(e.amount, e.currency)}`,
+  const sub = [pay ? "Settled up" : `${payers.length > 1 ? `${payers.length} people` : short(payers[0])} paid ${money(e.amount, e.currency)}${e.via ? ` by ${viaLabel[e.via]}` : ""}`,
     showDate && dayLabel(e.date, state.today), showGroup && state.groups.find((g) => g.id === e.groupId)?.name].filter(Boolean).join(", ");
   const title = pay ? `${short(payers[0])} paid ${to === me ? "you" : firstName(to)}` : e.description;
   const [more, setMore] = useState(false);

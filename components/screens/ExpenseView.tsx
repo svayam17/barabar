@@ -1,7 +1,7 @@
 "use client";
 import { BASE } from "@/lib/base";
 import { useState, type FormEvent } from "react";
-import { categoryLabel, longDate, money } from "@/lib/format";
+import { categoryLabel, longDate, money, viaLabel } from "@/lib/format";
 import { DeleteSheet } from "../DeleteSheet";
 import { useApp } from "../store";
 import { Avatar, Header, Money, Section, Sheet } from "../ui";
@@ -30,7 +30,7 @@ export default function ExpenseView({ id }: { id: string }) {
       {e.notes && <p className="note" style={{ marginTop: 14, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{e.notes}</p>}
       {e.hasReceipt && <button onClick={() => setZoom(true)} style={{ marginTop: 16 }} aria-label="Open receipt"><img src={`${BASE}/api/receipt/${id}?v=${e.version}`} alt="Receipt" style={{ height: 120, borderRadius: 12, display: "block" }} /></button>}
       {!pay && <>
-        <Section title="Paid" dot="red">{payers.map(([p, v]) => <div key={p} className="item" style={{ minHeight: 56 }}><Avatar id={p} size={34} /><span className="item-title grow">{nameOf(p)}</span><Money amount={v} currency={e.currency} /></div>)}</Section>
+        <Section title={e.via ? `Paid by ${viaLabel[e.via]}` : "Paid"} dot="red">{payers.map(([p, v]) => <div key={p} className="item" style={{ minHeight: 56 }}><Avatar id={p} size={34} /><span className="item-title grow">{nameOf(p)}</span><Money amount={v} currency={e.currency} /></div>)}</Section>
         <Section title={e.split ? MODE[e.split.mode] : "Split"}>{shares.map(([p, v]) => <div key={p} className="item" style={{ minHeight: 56 }}><Avatar id={p} size={34} /><span className="item-title grow">{nameOf(p)}</span><Money amount={v} currency={e.currency} /></div>)}
           {e.split?.mode === "items" && <div style={{ marginTop: 14 }}>{e.split.items.map((i, n) => <p key={n} className="small soft">{i.name || "Item"}, {money(i.amount, e.currency)}: {i.people.map((p) => p === me ? "you" : firstName(p)).join(", ")}</p>)}</div>}</Section></>}
       <Section title="Comments" dot="yellow">

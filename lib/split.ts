@@ -130,3 +130,19 @@ export function allDebts(expenses: Expense[], groups: Group[]): ContextDebt[] {
   }
   return out;
 }
+
+/** One line of what a debt is made of. Positive adds to what the payer owes, negative takes off it. */
+export interface Part { expense: Expense; amount: number }
+/** The expenses behind a debt, oldest first, since the two were last even. With simplified debts it's everything the payer
+ *  owes in that group, because one payment can stand in for several. The parts always add up to `total`. */
+export function debtParts(expenses: Expense[], groups: Group[], d: ContextDebt): { parts: Part[]; total: number; simplified: boolean } {
+  const simplified = !!d.groupId && !!groups.find((g) => g.id === d.groupId)?.simplify;
+  const all = expenses.filter((e) => !e.deleted && e.groupId === d.groupId && e.currency === d.currency)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt))
+    .map((e) => ({ expense: e, amount: simplified ? (e.shares[d.from] ?? 0) - (e.payers[d.from] ?? 0)
+      : settleNets(netsOf([e])).reduce((t, x) => t + (x.from === d.from && x.to === d.to ? x.amount : x.from === d.to && x.to === d.from ? -x.amount : 0), 0) }))
+    .filter((p) => p.amount !== 0);
+  let sum = 0, start = 0;
+  all.forEach((p, i) => { sum += p.amount; if (sum === 0) start = i + 1; });
+  return { parts: all.slice(start), total: sum, simplified };
+}

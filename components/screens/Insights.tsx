@@ -65,11 +65,11 @@ export default function Insights() {
   function exportCsv() {
     const all = state.expenses.filter((e) => !e.deleted).sort((a, b) => b.date.localeCompare(a.date));
     const names = (a: Record<number, number>) => Object.entries(a).map(([p, v]) => `${person(+p).name} ${(v / 100).toFixed(2)}`).join("; ");
-    const head = ["Date", "Type", "Description", "Category", "Group", "Currency", "Amount", "Paid by", "Split between", "You paid", "Your share", "Notes"];
+    const head = ["Date", "Type", "Description", "Category", "Group", "Currency", "Amount", "Paid by", "Paid with", "Split between", "You paid", "Your share", "Notes"];
     const rows = all.map((e) => {
       const pay = e.kind === "settlement";
       return [e.date, pay ? "Payment" : "Expense", e.description, pay ? "" : categoryLabel(e.category), state.groups.find((g) => g.id === e.groupId)?.name ?? "", e.currency,
-        (e.amount / 100).toFixed(2), names(e.payers), names(e.shares), ((e.payers[me] ?? 0) / 100).toFixed(2), ((e.shares[me] ?? 0) / 100).toFixed(2), e.notes];
+        (e.amount / 100).toFixed(2), names(e.payers), e.via === "upi" ? "UPI" : e.via === "cash" ? "Cash" : "", names(e.shares), ((e.payers[me] ?? 0) / 100).toFixed(2), ((e.shares[me] ?? 0) / 100).toFixed(2), e.notes];
     });
     const url = URL.createObjectURL(new Blob(["\ufeff" + [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `splitright-${state.today}.csv` });

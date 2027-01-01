@@ -21,6 +21,7 @@ export const CATEGORIES: { id: Category; label: string }[] = [
   { id: "fun", label: "Fun" }, { id: "shopping", label: "Shopping" }, { id: "health", label: "Health" },
   { id: "gifts", label: "Gifts" }, { id: "work", label: "Work" }, { id: "other", label: "Other" },
 ];
+export const viaLabel = { upi: "UPI", cash: "cash" } as const;
 export const categoryLabel = (c: Category) => CATEGORIES.find((x) => x.id === c)?.label ?? "Other";
 const utc = (d: string) => new Date(d + "T00:00:00Z");
 export const shortDate = (d: string) => utc(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", timeZone: "UTC" });

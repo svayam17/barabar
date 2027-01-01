@@ -68,6 +68,7 @@ export default function Record({ open, groupId, withPerson, onSave }: { open: bo
           <span className="say-hint" key={d.line ? d.category : "hint"}>{pay ? "A payment, not an expense" : d.line ? (d.category === "other" ? "" : categoryLabel(d.category)) : <>Just type it<br />“1200 dinner with Dev”</>}</span>
           <span className="say-ruler" ref={ruler} aria-hidden="true">{d.line}</span>
         </label>
+        <div className="via" role="group" aria-label="Paid with, optional" style={pay ? { visibility: "hidden" } : undefined}><span>{d.payerText === "You" ? "You paid by" : "Paid by"}</span>{(["upi", "cash"] as const).map((v) => <button key={v} type="button" aria-pressed={d.via === v} onMouseDown={keep} onClick={() => d.setVia(d.via === v ? null : v)}>{v === "upi" ? "UPI" : "Cash"}</button>)}</div>
         <div className="qa-chips" role="group" aria-label="Suggestions">{QUICK.map(([label, c]) => <button key={label} type="button" className="chip" aria-pressed={!!d.quick?.text && !pay && d.category === c} onMouseDown={keep} onClick={() => choose(label, c)}>{label}</button>)}</div>
         <div className="split" style={pay ? { visibility: "hidden" } : undefined}>
           <button type="button" onClick={() => d.openSheet("payer")}><span className="what">Paid by</span><b className="ellipsis">{d.payerText}</b></button>

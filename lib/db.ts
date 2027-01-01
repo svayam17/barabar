@@ -3,7 +3,7 @@ import { randomBytes } from "node:crypto";
 import { PEOPLE } from "./people.ts";
 import { TRIP_GROUP } from "./types.ts";
 
-const SCHEMA_VERSION = `3-${PEOPLE.length}`;
+const SCHEMA_VERSION = `5-${PEOPLE.length}`;
 export type Db = pg.PoolClient;
 
 export const databaseUrl = () => process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
@@ -46,6 +46,11 @@ export async function tx<T>(fn: (db: Db) => Promise<T>): Promise<T> {
 const SCHEMA = `
 create table if not exists app_settings (key text primary key, value text not null);
 create table if not exists people (id int primary key, upi text, pin_hash text, pin_version int not null default 0);
+create table if not exists spaces (id serial primary key, name text not null, code text unique, owner int, group_id uuid, created_at timestamptz not null default now());
+alter table people add column if not exists space_id int not null default 1;
+alter table people add column if not exists name text;
+create index if not exists people_space on people (space_id);
+create sequence if not exists new_people start 1001;
 create table if not exists attempts (key text primary key, count int not null, reset_at timestamptz not null);
 create table if not exists groups (
   id uuid primary key default gen_random_uuid(), name text not null, color text not null, members int[] not null,
@@ -60,6 +65,7 @@ create table if not exists expenses (
   created_by int not null references people(id), created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(), deleted boolean not null default false);
 alter table expenses add column if not exists series uuid;
+alter table expenses add column if not exists paid_via text;
 create index if not exists expenses_group on expenses (group_id);
 create index if not exists expenses_people on expenses using gin (participants);
 create index if not exists expenses_due on expenses (next_date) where next_date is not null;
@@ -85,6 +91,8 @@ async function prepare(): Promise<string> {
   return tx(async (db) => {
     await db.query("select pg_advisory_xact_lock(724301)");
     await db.query(SCHEMA);
+    await db.query("insert into spaces (id, name) values (1, 'Team') on conflict do nothing");
+    await db.query("select setval('spaces_id_seq', greatest((select max(id) from spaces), 1))");
     await db.query("insert into people (id) select unnest($1::int[]) on conflict do nothing", [PEOPLE.map((p) => p.id)]);
     await db.query(`insert into groups (id, name, color, members, simplify, currency, created_by)
       values ($1, 'Manali trip', 'blue', $2, true, 'INR', 2) on conflict (id) do nothing`, [TRIP_GROUP, PEOPLE.map((p) => p.id)]);

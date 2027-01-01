@@ -1,3 +1,4 @@
+import { existsSync, readdirSync } from "node:fs";
 import type { NextConfig } from "next";
 import { BASE } from "./lib/base.ts";
 
@@ -17,6 +18,8 @@ const csp = [
 
 const config: NextConfig = {
   poweredByHeader: false,
+  // Which UPI app icons have been added, worked out when the app is built.
+  env: { UPI_ICONS: existsSync("public/upi") ? readdirSync("public/upi").join(",") : "" },
   basePath: BASE,
   // The old address keeps working.
   async redirects() { return [{ source: "/", destination: BASE, basePath: false, permanent: false }]; },

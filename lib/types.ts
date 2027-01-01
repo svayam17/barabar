@@ -3,6 +3,8 @@ export type PersonId = number;
 export type Amounts = Record<number, number>;
 /** The group everyone starts in. Made once by the database setup; it can be renamed or edited like any other. */
 export const TRIP_GROUP = "24000000-0000-4000-8000-000000000001";
+/** How the payer paid, so they remember. Null when they didn't say. */
+export type Via = "upi" | "cash";
 export type Repeat = "none" | "weekly" | "monthly" | "yearly";
 export type Currency = "INR" | "USD" | "EUR" | "GBP" | "AED" | "SGD" | "THB";
 export type Category =
@@ -29,7 +31,7 @@ export interface Expense {
   description: string; category: Category; currency: Currency; amount: number;
   date: string; // YYYY-MM-DD
   payers: Amounts; shares: Amounts; // settlement: payers={from:amount}, shares={to:amount}
-  split: Split | null; notes: string; repeat: Repeat; series: string | null; /* shared by every copy of a repeating expense */ hasReceipt: boolean;
+  split: Split | null; notes: string; repeat: Repeat; via: Via | null; series: string | null; /* shared by every copy of a repeating expense */ hasReceipt: boolean;
   comments: Comment[]; createdBy: PersonId; createdAt: string; updatedAt: string; deleted: boolean;
 }
 export interface Activity {
@@ -41,11 +43,12 @@ export interface Activity {
 export interface State {
   me: PersonId; isAdmin: boolean; people: Person[]; groups: Group[]; expenses: Expense[]; // includes deleted ones, flagged
   activity: Activity[]; today: string;
+  space: { name: string; code: string | null; canAdd: boolean }; // code is null for the fixed team
 }
 
 export interface ExpenseInput {
   id?: string; version?: number; groupId: string | null; description: string; category: Category;
-  currency: Currency; amount: number; date: string; payers: Amounts; split: Split; notes: string; repeat: Repeat;
+  currency: Currency; amount: number; date: string; payers: Amounts; split: Split; notes: string; repeat: Repeat; via?: Via | null;
   key?: string; // uuid for a new expense; sending the same one again never adds it twice
   receipt?: string | null; // JPEG data URL; null removes; undefined leaves as is
 }
@@ -60,6 +63,7 @@ export type Action =
   | { type: "archiveGroup"; id: string; archived: boolean }
   | { type: "setUpi"; upi: string }
   | { type: "changePin"; current: string; next: string }
+  | { type: "addPerson"; name: string } // only in a space somebody started themselves, by that person
   | { type: "resetPin"; person: PersonId }; // admin only
 
 // GET  /api/session -> { step: "setup", missing: string[] } | { step: "code" } | { step: "person", people: {id,name,joined}[] } | { step: "in" }
@@ -69,5 +73,6 @@ export type Action =
 // GET  /api/state -> State (401 when signed out)
 // GET  /api/receipt/[expenseId] -> image/jpeg
 export type Session =
-  | { step: "setup"; missing: string[] } | { step: "code" }
-  | { step: "person"; people: { id: PersonId; name: string; joined: boolean }[] } | { step: "in" };
+  | { step: "setup"; missing: string[] } | { step: "code"; create: boolean }
+  | { step: "person"; space: string; people: { id: PersonId; name: string; joined: boolean }[] } | { step: "in"; code?: string };
+export interface NewSpace { group: string; name: string; people: string[]; pin: string }
