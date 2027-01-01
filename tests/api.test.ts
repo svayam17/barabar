@@ -1,0 +1,201 @@
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { PGlite } from "@electric-sql/pglite";
+import { PGLiteSocketServer } from "@electric-sql/pglite-socket";
+import { netsOf } from "../lib/split.ts";
+import type { Action, ExpenseInput, State } from "../lib/types.ts";
+
+// Drives the real route handlers against a real (in-process) Postgres.
+const PORT = Number(process.env.TEST_DB_PORT ?? 5433);
+process.env.DATABASE_URL = `postgres://postgres:postgres@127.0.0.1:${PORT}/postgres`;
+process.env.TEAM_CODE = "right-code";
+process.env.ADMIN_PERSON = "Svayam Shah";
+const session = await import("../app/api/session/route.ts");
+const state = await import("../app/api/state/route.ts");
+const act = await import("../app/api/do/route.ts");
+const receipt = await import("../app/api/receipt/[id]/route.ts");
+const { pool } = await import("../lib/db.ts");
+const { nextDate, today } = await import("../lib/server.ts");
+
+let server: PGLiteSocketServer, db: PGlite;
+before(async () => { db = await PGlite.create(); server = new PGLiteSocketServer({ db, port: PORT, host: "127.0.0.1", maxConnections: 10 }); await server.start(); });
+after(async () => { await pool().end(); await server.stop(); await db.close(); });
+
+const HOST = "barabar.test";
+class Browser {
+  jar = new Map<string, string>();
+  ip = "1.1.1.1";
+  req(path: string, method = "GET", body?: unknown, headers: Record<string, string> = {}) {
+    return new Request(`https://${HOST}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body), headers: {
+      host: HOST, "x-real-ip": this.ip, cookie: [...this.jar].map(([k, v]) => `${k}=${v}`).join("; "),
+      ...(method === "GET" ? {} : { origin: `https://${HOST}`, "content-type": "application/json" }), ...headers } });
+  }
+  async take(res: Response) {
+    for (const c of res.headers.getSetCookie()) { const [k, v] = c.split(";")[0].split("="); v ? this.jar.set(k, v) : this.jar.delete(k); }
+    return { status: res.status, body: await res.json() };
+  }
+  session = async (body?: unknown) => this.take(body ? await session.POST(this.req("/api/session", "POST", body)) : await session.GET(this.req("/api/session")));
+  do = async (a: Action | Record<string, unknown>) => this.take(await act.POST(this.req("/api/do", "POST", a)));
+  state = async (): Promise<State> => { const r = await this.take(await state.GET(this.req("/api/state"))); assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body; };
+  receipt = (id: string) => receipt.GET(this.req(`/api/receipt/${id}`), { params: Promise.resolve({ id }) });
+  async signIn(person: number, pin = "1234") {
+    assert.equal((await this.session({ code: "right-code" })).body.step, "person");
+    const r = await this.session({ person, pin });
+    assert.deepEqual(r.body, { step: "in" });
+    return this;
+  }
+}
+const ok = <T extends { status: number; body: { id?: string } }>(r: T) => { assert.equal(r.status, 200, JSON.stringify(r.body)); return r.body.id!; };
+const expense = (x: Partial<ExpenseInput>): Action => ({ type: "saveExpense", expense: { groupId: null, description: "Dinner", category: "food", currency: "INR",
+  amount: 90000, date: today(), payers: { 1: 90000 }, split: { mode: "equal", people: [1, 2, 3] }, notes: "", repeat: "none", ...x } });
+const JPEG = "data:image/jpeg;base64," + Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString("base64");
+
+let a: Browser, b: Browser, c: Browser, outsider: Browser, group: string;
+
+test("sign-in: code first, then a name and PIN", async () => {
+  const x = new Browser();
+  assert.deepEqual((await x.session()).body, { step: "code" });
+  const wrong = await x.session({ code: "wrong" });
+  assert.equal(wrong.status, 403);
+  assert.ok(!JSON.stringify(wrong.body).includes("Mahek"));
+  assert.equal((await x.session({ person: 1, pin: "1234" })).status, 401);
+  assert.equal((await x.take(await state.GET(x.req("/api/state")))).status, 401);
+  assert.equal((await x.session({ code: "right-code" })).body.people.length, 24);
+  assert.equal((await x.session({ person: 25, pin: "1234" })).status, 400);
+  assert.equal((await x.session({ person: 1, pin: "12" })).status, 400);
+  a = await new Browser().signIn(1); b = await new Browser().signIn(2); c = await new Browser().signIn(3); outsider = await new Browser().signIn(4);
+  assert.equal((await a.state()).me, 1);
+  assert.equal((await b.state()).isAdmin, true);
+  assert.equal((await a.state()).isAdmin, false);
+});
+
+test("setup step shows when the team code is missing or short", async () => {
+  process.env.TEAM_CODE = "abc";
+  assert.deepEqual((await new Browser().session()).body, { step: "setup", missing: ["TEAM_CODE"] });
+  assert.equal((await a.take(await state.GET(a.req("/api/state")))).status, 401);
+  process.env.TEAM_CODE = "right-code";
+});
+
+test("wrong codes and PINs are limited", async () => {
+  const x = new Browser(); x.ip = "9.9.9.9";
+  for (let i = 0; i < 10; i++) assert.equal((await x.session({ code: `no-${i}` })).status, 403);
+  assert.equal((await x.session({ code: "right-code" })).status, 429);
+  const y = await new Browser().signIn(20, "5555");
+  await y.session({ code: "right-code" });
+  const tries = await Promise.all(Array.from({ length: 8 }, () => y.session({ person: 20, pin: "0000" })));
+  assert.equal(tries.filter((t) => t.status === 403).length, 5);
+  assert.equal((await y.session({ person: 20, pin: "5555" })).status, 429);
+});
+
+test("other sites, tampered cookies and odd bodies are refused", async () => {
+  const send = (h: Record<string, string>) => act.POST(a.req("/api/do", "POST", { type: "setUpi", upi: "" }, h));
+  assert.equal((await send({ origin: "https://evil.test" })).status, 403);
+  assert.equal((await send({ "content-type": "text/plain" })).status, 415);
+  assert.equal((await a.do({ type: "setUpi", upi: "x".repeat(3_200_000) })).status, 413);
+  const t = new Browser(); t.jar.set("bb_session", a.jar.get("bb_session")!.replace(/^1~/, "2~"));
+  assert.equal((await t.take(await state.GET(t.req("/api/state")))).status, 401);
+  const swap = await new Browser().session({ code: "right-code" }); assert.equal(swap.status, 200);
+});
+
+test("groups and expenses stay between the people in them", async () => {
+  group = ok(await a.do({ type: "saveGroup", group: { name: "Goa", color: "blue", members: [1, 2, 3], simplify: true, currency: "INR" } }));
+  const id = ok(await a.do(expense({ groupId: group, receipt: JPEG })));
+  const priv = ok(await a.do(expense({ split: { mode: "equal", people: [1, 2] }, receipt: JPEG })));
+  for (const x of [a, b, c]) assert.equal((await x.state()).groups.length, 1);
+  assert.equal((await b.state()).expenses.length, 2);
+  assert.equal((await c.state()).expenses.length, 1);
+  assert.equal((await c.receipt(priv)).status, 404);
+  const pic = await b.receipt(id);
+  assert.equal(pic.headers.get("content-type"), "image/jpeg");
+  assert.equal((await pic.arrayBuffer()).byteLength, 8);
+  const s = await outsider.state();
+  assert.deepEqual([s.groups, s.expenses, s.activity], [[], [], []]);
+  assert.equal((await outsider.receipt(id)).status, 404);
+  assert.equal((await new Browser().receipt(id)).status, 401);
+  for (const act of [
+    { ...expense({ id, version: 1, groupId: null, payers: { 4: 90000 }, split: { mode: "equal", people: [4] } }) },
+    { type: "deleteExpense", id }, { type: "restoreExpense", id }, { type: "comment", expenseId: id, text: "hi" }, expense({ groupId: group }),
+    { type: "archiveGroup", id: group, archived: true },
+    { type: "saveGroup", group: { id: group, name: "Mine", color: "red", members: [4], simplify: false, currency: "INR" } },
+    { type: "settle", payments: [{ from: 2, to: 1, amount: 1, currency: "INR", groupId: group }], date: today(), notes: "" },
+  ]) assert.equal((await outsider.do(act)).status, 404, JSON.stringify(act));
+  assert.equal((await outsider.do({ type: "settle", payments: [{ from: 2, to: 1, amount: 1, currency: "INR", groupId: null }], date: today(), notes: "" })).status, 403);
+  assert.equal((await b.state()).expenses.find((e) => e.id === id)!.description, "Dinner");
+});
+
+test("bad expenses are refused with a reason", async () => {
+  for (const x of [{ amount: 0 }, { amount: 1.5 }, { payers: { 1: 1 } }, { payers: { 99: 90000 } }, { date: "2026-02-30" }, { currency: "XXX" }, { category: "zzz" },
+    { description: " " }, { description: "x".repeat(121) }, { repeat: "daily" }, { split: { mode: "equal", people: [] } }, { split: { mode: "exact", values: { 1: 5 } } },
+    { split: { mode: "nope" } }, { receipt: "data:image/svg+xml;base64,AAAA" }, { groupId: group, split: { mode: "equal", people: [1, 4] } }]) {
+    const r = await a.do(expense(x as Partial<ExpenseInput>));
+    assert.equal(r.status, 400, JSON.stringify(x));
+    assert.ok(r.body.error);
+  }
+  assert.equal((await a.do(expense({ id: "x" }))).status, 404);
+  assert.equal((await a.do({ type: "nope" })).status, 400);
+});
+
+test("a stale edit is refused, and receipts survive edits until removed", async () => {
+  const id = ok(await a.do(expense({ groupId: group, receipt: JPEG })));
+  ok(await b.do(expense({ id, version: 1, groupId: group, description: "Lunch" })));
+  assert.equal((await a.do(expense({ id, version: 1, groupId: group }))).status, 409);
+  let e = (await a.state()).expenses.find((x) => x.id === id)!;
+  assert.deepEqual([e.description, e.version, e.hasReceipt], ["Lunch", 2, true]);
+  ok(await a.do(expense({ id, version: 2, groupId: group, receipt: null })));
+  assert.equal((await a.receipt(id)).status, 404);
+  ok(await a.do({ type: "comment", expenseId: id, text: "Thanks" }));
+  ok(await a.do({ type: "deleteExpense", id }));
+  e = (await b.state()).expenses.find((x) => x.id === id)!;
+  assert.equal(e.deleted, true); assert.equal(e.comments[0].text, "Thanks");
+  assert.equal((await a.do(expense({ id, version: e.version, groupId: group }))).status, 409);
+  ok(await b.do({ type: "restoreExpense", id }));
+  assert.equal((await a.state()).expenses.find((x) => x.id === id)!.deleted, false);
+  ok(await b.do({ type: "deleteExpense", id }));
+});
+
+test("nobody leaves a group while owing; settling up lets them", async () => {
+  const drop = { type: "saveGroup", group: { id: group, name: "Goa", color: "blue", members: [1, 2], simplify: true, currency: "INR" } };
+  assert.equal((await a.do(drop)).status, 409);
+  assert.equal((await a.do({ ...drop, group: { ...drop.group, members: [2, 3] } })).status, 400);
+  const pay = ok(await c.do({ type: "settle", payments: [{ from: 3, to: 1, amount: 30000, currency: "INR", groupId: group }], date: today(), notes: "" }));
+  const live = (await a.state()).expenses.filter((e) => e.groupId === group && !e.deleted);
+  assert.deepEqual(netsOf(live), { 1: 30000, 2: -30000 });
+  assert.equal((await a.do(expense({ id: pay, version: 1, groupId: group }))).status, 400);
+  ok(await a.do(drop));
+  assert.equal((await c.state()).groups.length, 0);
+  assert.equal((await a.do({ type: "deleteExpense", id: pay })).status, 409);
+  const old = live.find((e) => e.kind === "expense")!;
+  assert.equal((await a.do(expense({ id: old.id, version: old.version, groupId: group, amount: 60000, payers: { 1: 60000 } }))).status, 409);
+  ok(await a.do(expense({ id: old.id, version: old.version, groupId: group, description: "Beach dinner" })));
+});
+
+test("monthly repeats catch up once and keep the end of the month", async () => {
+  assert.equal(nextDate("2026-01-31", "monthly", 31), "2026-02-28");
+  assert.equal(nextDate("2026-02-28", "monthly", 31), "2026-03-31");
+  assert.equal(nextDate("2026-12-31", "monthly", 31), "2027-01-31");
+  assert.equal(nextDate("2028-02-29", "yearly", 29), "2029-02-28");
+  assert.equal(nextDate("2026-12-28", "weekly", 28), "2027-01-04");
+  const [y, m] = today().split("-").map(Number);
+  const start = new Date(Date.UTC(y, m - 4, 1)).toISOString().slice(0, 10);
+  ok(await a.do(expense({ description: "Rent", date: start, repeat: "monthly", split: { mode: "equal", people: [1, 2] } })));
+  await Promise.all([a.state(), b.state(), a.state()]);
+  const rent = (await a.state()).expenses.filter((e) => e.description === "Rent");
+  assert.equal(rent.length, 4);
+  assert.deepEqual(rent.map((e) => e.repeat), ["monthly", "none", "none", "none"]);
+  assert.equal(new Set(rent.map((e) => e.date)).size, 4);
+});
+
+test("PIN change signs out other devices; only the admin resets PINs", async () => {
+  const other = await new Browser().signIn(1);
+  assert.equal((await a.do({ type: "changePin", current: "0000", next: "4321" })).status, 403);
+  ok(await a.do({ type: "changePin", current: "1234", next: "4321" }));
+  await a.state();
+  assert.equal((await other.session()).body.step, "code");
+  assert.equal((await a.do({ type: "resetPin", person: 2 })).status, 403);
+  ok(await b.do({ type: "resetPin", person: 1 }));
+  assert.equal((await a.session()).body.step, "code");
+  await new Browser().signIn(1, "777777");
+  assert.equal((await b.do({ type: "setUpi", upi: "nope" })).status, 400);
+  ok(await b.do({ type: "setUpi", upi: "svayam@okbank" }));
+  assert.equal((await b.state()).people[1].upi, "svayam@okbank");
+});

@@ -1,0 +1,4 @@
+.bars { list-style: none; margin: 0; padding: 0; }
+.bars li { padding: 12px 0; display: grid; gap: 7px; }
+.track { display: block; height: 10px; border-bottom: 1px solid var(--line); }
+.bar { display: block; height: 100%; background: var(--blue); border-radius: 0 4px 4px 0; }
